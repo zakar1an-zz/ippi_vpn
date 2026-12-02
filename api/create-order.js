@@ -48,59 +48,90 @@ const plans = {
   "12_months": { price: 1599 }
 };
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 module.exports = async (req, res) => {
   if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
+    return res.status(405).json({
+      error: "Method not allowed"
+    });
   }
-
-  let subscriptionId;
-  let paymentId;
-  let base;
-  let headers;
 
   try {
     const token = process.env.BOT_TOKEN;
     const url = process.env.SUPABASE_URL;
     const dbKey = process.env.SUPABASE_SECRET_KEY;
     const shopId = process.env.YOOKASSA_SHOP_ID;
-    const secretKey = process.env.YOOKASSA_SECRET_KEY;
+    const yooSecret = process.env.YOOKASSA_SECRET_KEY;
 
-    if (!token || !url || !dbKey || !shopId || !secretKey) {
+    if (!token || !url || !dbKey || !shopId || !yooSecret) {
       throw new Error("Server environment variables missing");
     }
 
-    const { initData, planCode } = req.body || {};
+    const {
+      initData,
+      planCode,
+      requestKey
+    } = req.body || {};
 
     if (typeof initData !== "string") {
-      return res.status(401).json({ error: "Missing Telegram data" });
+      return res.status(401).json({
+        error: "Missing Telegram data"
+      });
+    }
+
+    if (
+      typeof requestKey !== "string" ||
+      !UUID_PATTERN.test(requestKey)
+    ) {
+      return res.status(400).json({
+        error: "Invalid request key"
+      });
     }
 
     const telegramUser = verifyTelegram(initData, token);
 
     if (!telegramUser?.id) {
-      return res.status(401).json({ error: "Invalid Telegram data" });
+      return res.status(401).json({
+        error: "Invalid Telegram data"
+      });
     }
 
     const plan = plans[planCode];
 
     if (!plan) {
-      return res.status(400).json({ error: "Invalid tariff" });
+      return res.status(400).json({
+        error: "Invalid tariff"
+      });
     }
 
-    base = url.replace(/\/+$/, "");
+    const base = url.replace(/\/+$/, "");
 
-    headers = {
+    const dbHeaders = {
       apikey: dbKey,
       Authorization: `Bearer ${dbKey}`,
       "Content-Type": "application/json"
     };
 
+    const yooAuth =
+      "Basic " +
+      Buffer.from(`${shopId}:${yooSecret}`).toString("base64");
+
+    // 1. Находим пользователя Telegram
+
     const userResponse = await fetch(
-      `${base}/rest/v1/users?telegram_id=eq.${telegramUser.id}&select=id&limit=1`,
-      { headers }
+      `${base}/rest/v1/users?telegram_id=eq.${encodeURIComponent(
+        String(telegramUser.id)
+      )}&select=id&limit=1`,
+      {
+        headers: dbHeaders
+      }
     );
 
-    if (!userResponse.ok) throw new Error("Could not load user");
+    if (!userResponse.ok) {
+      throw new Error("Could not load user");
+    }
 
     const users = await userResponse.json();
 
@@ -112,113 +143,187 @@ module.exports = async (req, res) => {
 
     const userId = users[0].id;
 
-    const subResponse = await fetch(
-      `${base}/rest/v1/subscriptions`,
+    // 2. Создаём заказ атомарно через SQL-функцию
+
+    const orderResponse = await fetch(
+      `${base}/rest/v1/rpc/create_payment_order`,
       {
         method: "POST",
-        headers: {
-          ...headers,
-          Prefer: "return=representation"
-        },
+        headers: dbHeaders,
         body: JSON.stringify({
-          user_id: userId,
-          plan_code: planCode,
-          status: "pending"
+          p_user_id: userId,
+          p_plan_code: planCode,
+          p_amount: plan.price,
+          p_request_key: requestKey
         })
       }
     );
 
-    if (!subResponse.ok) throw new Error("Could not create subscription");
+    if (!orderResponse.ok) {
+      const errorText = await orderResponse.text();
+      console.error("Order RPC error:", errorText);
+      throw new Error("Could not create payment order");
+    }
 
-    const subscriptions = await subResponse.json();
-    subscriptionId = subscriptions[0]?.id;
+    const order = await orderResponse.json();
 
-    if (!subscriptionId) throw new Error("Subscription was not created");
+    const paymentId = order?.payment_id;
+    const subscriptionId = order?.subscription_id;
+
+    if (!paymentId || !subscriptionId) {
+      throw new Error("Invalid order response");
+    }
+
+    // 3. Получаем существующую запись платежа
 
     const paymentResponse = await fetch(
-      `${base}/rest/v1/payments`,
+      `${base}/rest/v1/payments?id=eq.${paymentId}&select=id,user_id,amount,status,external_payment_id,confirmation_url,subscription_id&limit=1`,
       {
-        method: "POST",
-        headers: {
-          ...headers,
-          Prefer: "return=representation"
-        },
-        body: JSON.stringify({
-          user_id: userId,
-          amount: plan.price,
-          currency: "RUB",
-          provider: "yookassa",
-          status: "pending"
-        })
+        headers: dbHeaders
       }
     );
 
     if (!paymentResponse.ok) {
-      throw new Error("Could not create payment record");
+      throw new Error("Could not load payment");
     }
 
-    const payments = await paymentResponse.json();
-    paymentId = payments[0]?.id;
+    const paymentRows = await paymentResponse.json();
+    const payment = paymentRows[0];
 
-    if (!paymentId) throw new Error("Payment record was not created");
+    if (!payment) {
+      throw new Error("Payment record not found");
+    }
 
-    const yooResponse = await fetch(
-      "https://api.yookassa.ru/v3/payments",
-      {
-        method: "POST",
-        headers: {
-          Authorization:
-            "Basic " +
-            Buffer.from(`${shopId}:${secretKey}`).toString("base64"),
-          "Idempotence-Key": crypto.randomUUID(),
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          amount: {
-            value: plan.price.toFixed(2),
-            currency: "RUB"
-          },
-          capture: true,
-          confirmation: {
-            type: "redirect",
-            return_url: "https://ippivpn.vercel.app/"
-          },
-          description: `ippi VPN — тариф ${planCode}`,
-          metadata: {
-            subscription_id: String(subscriptionId),
-            payment_id: String(paymentId),
-            telegram_id: String(telegramUser.id)
+    if (
+      String(payment.user_id) !== String(userId) ||
+      Number(payment.amount) !== plan.price ||
+      String(payment.subscription_id) !== String(subscriptionId)
+    ) {
+      throw new Error("Payment data mismatch");
+    }
+
+    if (payment.status === "paid") {
+      return res.status(409).json({
+        error: "Этот платёж уже оплачен."
+      });
+    }
+
+    // 4. Если ссылка уже сохранена — возвращаем её
+
+    if (
+      payment.external_payment_id &&
+      payment.confirmation_url
+    ) {
+      return res.status(200).json({
+        success: true,
+        subscriptionId,
+        paymentId,
+        amount: plan.price,
+        currency: "RUB",
+        confirmationUrl: payment.confirmation_url,
+        existing: true
+      });
+    }
+
+    let yooPayment;
+
+    // 5. Если YooKassa уже создала платёж,
+    // но ссылка не успела сохраниться — получаем его
+
+    if (payment.external_payment_id) {
+      const existingResponse = await fetch(
+        `https://api.yookassa.ru/v3/payments/${encodeURIComponent(
+          payment.external_payment_id
+        )}`,
+        {
+          headers: {
+            Authorization: yooAuth
           }
-        })
+        }
+      );
+
+      yooPayment = await existingResponse.json();
+
+      if (!existingResponse.ok) {
+        console.error("YooKassa lookup error:", yooPayment);
+        throw new Error("Could not retrieve existing YooKassa payment");
       }
-    );
+    } else {
+      // 6. Создаём платёж с постоянным ключом идемпотентности
 
-    const yooPayment = await yooResponse.json();
+      const yooResponse = await fetch(
+        "https://api.yookassa.ru/v3/payments",
+        {
+          method: "POST",
+          headers: {
+            Authorization: yooAuth,
+            "Idempotence-Key": requestKey,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            amount: {
+              value: plan.price.toFixed(2),
+              currency: "RUB"
+            },
+            capture: true,
+            confirmation: {
+              type: "redirect",
+              return_url: "https://ippivpn.vercel.app/"
+            },
+            description: `ippi VPN — тариф ${planCode}`,
+            metadata: {
+              subscription_id: String(subscriptionId),
+              payment_id: String(paymentId),
+              telegram_id: String(telegramUser.id)
+            }
+          })
+        }
+      );
 
-    if (!yooResponse.ok) {
-      console.error("YooKassa error:", yooPayment);
-      throw new Error("YooKassa payment creation failed");
+      yooPayment = await yooResponse.json();
+
+      if (!yooResponse.ok) {
+        console.error("YooKassa error:", yooPayment);
+        throw new Error("YooKassa payment creation failed");
+      }
     }
 
-    const confirmationUrl = yooPayment.confirmation?.confirmation_url;
+    // 7. Проверяем ответ YooKassa
 
-    if (!confirmationUrl || !yooPayment.id) {
+    const confirmationUrl =
+      yooPayment.confirmation?.confirmation_url;
+
+    if (!yooPayment.id || !confirmationUrl) {
       throw new Error("YooKassa did not return payment URL");
     }
+
+    // 8. Сохраняем ID и ссылку оплаты в Supabase
 
     const updateResponse = await fetch(
       `${base}/rest/v1/payments?id=eq.${paymentId}`,
       {
         method: "PATCH",
-        headers,
+        headers: {
+          ...dbHeaders,
+          Prefer: "return=representation"
+        },
         body: JSON.stringify({
-          external_payment_id: yooPayment.id
+          external_payment_id: yooPayment.id,
+          confirmation_url: confirmationUrl
         })
       }
     );
 
     if (!updateResponse.ok) {
-      throw new Error("Could not save external payment ID");
+      const errorText = await updateResponse.text();
+      console.error("Payment save error:", errorText);
+      throw new Error("Could not save YooKassa payment");
+    }
+
+    const updatedRows = await updateResponse.json();
+
+    if (!updatedRows.length) {
+      throw new Error("Payment update was not confirmed");
     }
 
     return res.status(200).json({
@@ -227,30 +332,18 @@ module.exports = async (req, res) => {
       paymentId,
       amount: plan.price,
       currency: "RUB",
-      confirmationUrl
+      confirmationUrl,
+      existing: false
     });
 
   } catch (error) {
     console.error("Create order error:", error.message);
 
-    if (base && headers) {
-      if (paymentId) {
-        await fetch(
-          `${base}/rest/v1/payments?id=eq.${paymentId}`,
-          { method: "DELETE", headers }
-        ).catch(() => {});
-      }
-
-      if (subscriptionId) {
-        await fetch(
-          `${base}/rest/v1/subscriptions?id=eq.${subscriptionId}`,
-          { method: "DELETE", headers }
-        ).catch(() => {});
-      }
-    }
+    // Заказ и платёж НЕ удаляем.
+    // Повторный запрос с тем же requestKey безопасно продолжит операцию.
 
     return res.status(500).json({
-      error: "Не удалось создать платёж. Попробуйте позже."
+      error: "Не удалось создать платёж. Попробуйте ещё раз."
     });
   }
 };
