@@ -97,6 +97,7 @@ async function getH1Client(name, token) {
   );
 }
 
+// Создание, продление и проверка клиента H1
 async function syncH1Client(name, expiryDate, plan, token) {
   const expirySeconds = Math.floor(expiryDate.getTime() / 1000);
 
@@ -117,39 +118,17 @@ async function syncH1Client(name, expiryDate, plan, token) {
     if (created.status === 409) {
       existing = await getH1Client(name, token);
 
-      if (!existing.status || existing.status !== 200) {
+      if (existing.status !== 200) {
         throw new Error("Could not find existing H1 client");
       }
-    } else {
-      if (
-        created.status < 200 ||
-        created.status >= 300 ||
-        created.data.ok === false
-      ) {
-        throw new Error("Could not create H1 client");
-      }
-
-      const client = created.data.client || {};
-
-      const subscriptionUrl =
-        client.subscription_url ||
-        client.sub_url ||
-        created.data.subscription_url ||
-        created.data.sub_url;
-
-      if (!subscriptionUrl) {
-        throw new Error("H1 did not return subscription URL");
-      }
-
-      return {
-        name,
-        uuid: client.uuid || null,
-        subscriptionUrl
-      };
+    } else if (
+      created.status < 200 ||
+      created.status >= 300 ||
+      created.data.ok === false
+    ) {
+      throw new Error("Could not create H1 client");
     }
-  }
-
-  if (
+  } else if (
     existing.status < 200 ||
     existing.status >= 300 ||
     existing.data.ok === false
@@ -157,8 +136,7 @@ async function syncH1Client(name, expiryDate, plan, token) {
     throw new Error("Could not load H1 client");
   }
 
-  const oldClient = existing.data.client || {};
-
+  // Устанавливаем точную дату окончания
   const updated = await h1Request(
     `/clients/${encodeURIComponent(name)}`,
     "PATCH",
@@ -174,23 +152,53 @@ async function syncH1Client(name, expiryDate, plan, token) {
     throw new Error("Could not renew H1 client");
   }
 
-  const client = updated.data.client || {};
+  // Повторно получаем клиента и проверяем подключения
+  const verified = await getH1Client(name, token);
+
+  if (
+    verified.status < 200 ||
+    verified.status >= 300 ||
+    verified.data.ok === false
+  ) {
+    throw new Error("Could not verify H1 client");
+  }
+
+  const client = verified.data.client || verified.data;
+
+  const inboundLinks =
+    client.inbound_links ??
+    verified.data.inbound_links;
+
+  let inboundCount = 0;
+
+  if (Array.isArray(inboundLinks)) {
+    inboundCount = inboundLinks.length;
+  } else if (
+    inboundLinks &&
+    typeof inboundLinks === "object"
+  ) {
+    inboundCount = Object.keys(inboundLinks).length;
+  } else if (typeof inboundLinks === "string") {
+    inboundCount = inboundLinks.trim() ? 1 : 0;
+  }
+
+  if (inboundCount === 0) {
+    throw new Error("H1 client has no inbound_links");
+  }
 
   const subscriptionUrl =
     client.subscription_url ||
     client.sub_url ||
-    updated.data.subscription_url ||
-    updated.data.sub_url ||
-    oldClient.subscription_url ||
-    oldClient.sub_url;
+    verified.data.subscription_url ||
+    verified.data.sub_url;
 
   if (!subscriptionUrl) {
-    throw new Error("H1 did not return subscription URL");
+    throw new Error("H1 subscription URL is missing");
   }
 
   return {
     name,
-    uuid: client.uuid || oldClient.uuid || null,
+    uuid: client.uuid || null,
     subscriptionUrl
   };
 }
