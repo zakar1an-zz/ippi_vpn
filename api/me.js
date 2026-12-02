@@ -94,7 +94,7 @@ module.exports = async (req, res) => {
 
     const user = users[0];
 
-    // Загружаем подписку
+    // Загружаем последнюю подписку
     const subResponse = await fetch(
       `${base}/rest/v1/subscriptions?user_id=eq.${user.id}&select=plan_code,status,starts_at,expires_at,created_at&order=created_at.desc&limit=1`,
       { headers }
@@ -107,8 +107,9 @@ module.exports = async (req, res) => {
     const subscriptions = await subResponse.json();
 
     // Загружаем историю платежей
+    // id нужен Mini App для очистки завершённых попыток оплаты
     const paymentResponse = await fetch(
-      `${base}/rest/v1/payments?user_id=eq.${user.id}&select=amount,currency,status,created_at&order=created_at.desc&limit=10`,
+      `${base}/rest/v1/payments?user_id=eq.${user.id}&select=id,amount,currency,status,created_at&order=created_at.desc&limit=10`,
       { headers }
     );
 
@@ -118,7 +119,7 @@ module.exports = async (req, res) => {
 
     const payments = await paymentResponse.json();
 
-    // Получаем количество приглашённых из общей таблицы referrals
+    // Получаем количество приглашённых
     const referralResponse = await fetch(
       `${base}/rest/v1/referrals?inviter_id=eq.${user.id}&select=id`,
       {
@@ -142,7 +143,7 @@ module.exports = async (req, res) => {
       ? Number(countMatch[1])
       : referralRows.length;
 
-    // Получаем настоящее имя бота через Telegram
+    // Получаем имя Telegram-бота
     const botResponse = await fetch(
       `https://api.telegram.org/bot${token}/getMe`
     );
@@ -157,10 +158,8 @@ module.exports = async (req, res) => {
       throw new Error("Telegram bot username unavailable");
     }
 
-    const botUsername = botData.result.username;
-
     const referralLink =
-      `https://t.me/${botUsername}?start=ref_${telegramUser.id}`;
+      `https://t.me/${botData.result.username}?start=ref_${telegramUser.id}`;
 
     return res.status(200).json({
       user,
