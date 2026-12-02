@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -334,7 +335,6 @@
       border: 1px solid var(--line);
     }
 
-    /* Раздел инструкции */
     .platform-card {
       width: 100%;
       display: flex;
@@ -601,7 +601,6 @@
       </a>
     </section>
 
-    <!-- Главная страница инструкций -->
     <section class="page" id="instructions">
       <p class="eyebrow">Помощь и настройка</p>
       <h1 class="heading">Инструкция</h1>
@@ -640,7 +639,6 @@
       </div>
     </section>
 
-    <!-- Инструкция iOS -->
     <section class="page" id="instruction-ios">
       <button class="back-button" onclick="backToInstructions()">← Все устройства</button>
       <p class="eyebrow">Инструкция · iOS</p>
@@ -672,7 +670,6 @@
       </div>
     </section>
 
-    <!-- Инструкция Android -->
     <section class="page" id="instruction-android">
       <button class="back-button" onclick="backToInstructions()">← Все устройства</button>
       <p class="eyebrow">Инструкция · Android</p>
@@ -704,7 +701,6 @@
       </div>
     </section>
 
-    <!-- Инструкция Windows -->
     <section class="page" id="instruction-windows">
       <button class="back-button" onclick="backToInstructions()">← Все устройства</button>
       <p class="eyebrow">Инструкция · Windows</p>
@@ -761,8 +757,113 @@
     '12_months': '12 месяцев'
   };
 
+  const planCodes = {
+    '1 месяц': '1_month',
+    '3 месяца': '3_months',
+    '6 месяцев': '6_months',
+    '12 месяцев': '12_months'
+  };
+
   let plan = { price: 449, name: '3 месяца' };
   let referralLink = '';
+
+  const PAYMENT_STORAGE_PREFIX = 'ippi_pending_payment_';
+
+  function createRequestKey() {
+    if (crypto.randomUUID) {
+      return crypto.randomUUID();
+    }
+
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+    const hex = [...bytes].map(b =>
+      b.toString(16).padStart(2, '0')
+    );
+
+    return [
+      hex.slice(0, 4).join(''),
+      hex.slice(4, 6).join(''),
+      hex.slice(6, 8).join(''),
+      hex.slice(8, 10).join(''),
+      hex.slice(10, 16).join('')
+    ].join('-');
+  }
+
+  function getPendingPayment(planCode) {
+    try {
+      const raw = localStorage.getItem(
+        PAYMENT_STORAGE_PREFIX + planCode
+      );
+
+      if (!raw) return null;
+
+      const payment = JSON.parse(raw);
+
+      if (
+        !payment ||
+        typeof payment.requestKey !== 'string'
+      ) {
+        return null;
+      }
+
+      return payment;
+    } catch (error) {
+      console.error('Payment storage read error:', error);
+      return null;
+    }
+  }
+
+  function savePendingPayment(planCode, payment) {
+    try {
+      localStorage.setItem(
+        PAYMENT_STORAGE_PREFIX + planCode,
+        JSON.stringify(payment)
+      );
+    } catch (error) {
+      console.error('Payment storage save error:', error);
+    }
+  }
+
+  function clearPendingPayment(planCode) {
+    try {
+      localStorage.removeItem(
+        PAYMENT_STORAGE_PREFIX + planCode
+      );
+    } catch (error) {
+      console.error('Payment storage clear error:', error);
+    }
+  }
+
+  function cleanupPendingPayments(payments) {
+    if (!Array.isArray(payments)) return;
+
+    const completedStatuses = [
+      'paid',
+      'failed',
+      'refunded'
+    ];
+
+    Object.values(planCodes).forEach(planCode => {
+      const pending = getPendingPayment(planCode);
+
+      if (!pending?.paymentId) return;
+
+      const matchingPayment = payments.find(
+        item => String(item.id) === String(pending.paymentId)
+      );
+
+      if (
+        matchingPayment &&
+        completedStatuses.includes(matchingPayment.status)
+      ) {
+        clearPendingPayment(planCode);
+      }
+    });
+  }
 
   function showMessage(message) {
     if (tg?.showAlert) {
@@ -910,7 +1011,9 @@
               ? 'Возвращена'
               : payment.status || 'Статус неизвестен';
 
-      if (payment.status === 'paid') state.style.color = 'var(--green)';
+      if (payment.status === 'paid') {
+        state.style.color = 'var(--green)';
+      }
 
       const details = document.createElement('small');
       details.textContent =
@@ -1035,6 +1138,8 @@
       showPayments(data.payments || []);
       showReferral(data.referral || null);
 
+      cleanupPendingPayments(data.payments || []);
+
     } catch (error) {
       console.error('Account loading error:', error);
 
@@ -1054,13 +1159,6 @@
       return;
     }
 
-    const planCodes = {
-      '1 месяц': '1_month',
-      '3 месяца': '3_months',
-      '6 месяцев': '6_months',
-      '12 месяцев': '12_months'
-    };
-
     const planCode = planCodes[plan.name];
 
     if (!planCode) {
@@ -1070,14 +1168,17 @@
 
     const confirmed = await new Promise(resolve => {
       if (typeof tg.showPopup !== 'function') {
-        resolve(window.confirm('Подтвердить оплату ' + plan.price + ' ₽?'));
+        resolve(window.confirm(
+          'Подтвердить оплату ' + plan.price + ' ₽?'
+        ));
         return;
       }
 
       tg.showPopup({
         title: 'Подтверждение оплаты',
         message: 'Вы действительно хотите купить тариф «' +
-          plan.name + '» за ' + plan.price.toLocaleString('ru-RU') + ' ₽?',
+          plan.name + '» за ' +
+          plan.price.toLocaleString('ru-RU') + ' ₽?',
         buttons: [
           { id: 'pay', type: 'default', text: 'Оплатить' },
           { id: 'cancel', type: 'cancel', text: 'Отмена' }
@@ -1092,10 +1193,31 @@
     payButton.textContent = 'Создаём платёж...';
 
     try {
+      let pending = getPendingPayment(planCode);
+
+      if (!pending) {
+        pending = {
+          requestKey: createRequestKey(),
+          paymentId: null,
+          confirmationUrl: null
+        };
+
+        savePendingPayment(planCode, pending);
+      }
+
+      if (pending.confirmationUrl) {
+        tg.openLink(pending.confirmationUrl);
+        return;
+      }
+
       const response = await fetch('/api/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ initData: tg.initData, planCode })
+        body: JSON.stringify({
+          initData: tg.initData,
+          planCode,
+          requestKey: pending.requestKey
+        })
       });
 
       const data = await response.json();
@@ -1104,9 +1226,14 @@
         throw new Error(data.error || 'Ошибка создания платежа');
       }
 
-      if (!data.confirmationUrl) {
-        throw new Error('Ссылка на оплату не получена');
+      if (!data.confirmationUrl || !data.paymentId) {
+        throw new Error('Не получены данные платежа');
       }
+
+      pending.paymentId = data.paymentId;
+      pending.confirmationUrl = data.confirmationUrl;
+
+      savePendingPayment(planCode, pending);
 
       tg.openLink(data.confirmationUrl);
 
