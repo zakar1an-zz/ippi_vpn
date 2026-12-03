@@ -99,7 +99,7 @@ async function getH1Client(name, token) {
   );
 }
 
-async function syncH1Client(name, expiryDate, token) {
+async function syncH1Client(name, expiryDate, plan, token) {
   const expirySeconds = Math.floor(
     expiryDate.getTime() / 1000
   );
