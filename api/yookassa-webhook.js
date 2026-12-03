@@ -1,11 +1,10 @@
-
 const TELEGRAM_API = "https://api.telegram.org";
 
 const PLANS = {
-  "1_month": { price: 160, days: 30, title: "1 месяц" },
-  "3_months": { price: 449, days: 90, title: "3 месяца" },
-  "6_months": { price: 849, days: 180, title: "6 месяцев" },
-  "12_months": { price: 1599, days: 365, title: "12 месяцев" }
+  "1_month": { price: 160, title: "1 месяц" },
+  "3_months": { price: 449, title: "3 месяца" },
+  "6_months": { price: 849, title: "6 месяцев" },
+  "12_months": { price: 1599, title: "12 месяцев" }
 };
 
 function dbHeaders(key, extra = {}) {
@@ -86,7 +85,10 @@ async function h1Request(path, method, token, body) {
     throw new Error("Invalid H1 API response");
   }
 
-  return { status: response.status, data };
+  return {
+    status: response.status,
+    data
+  };
 }
 
 async function getH1Client(name, token) {
@@ -97,9 +99,10 @@ async function getH1Client(name, token) {
   );
 }
 
-// Создание, продление и проверка клиента H1
-async function syncH1Client(name, expiryDate, plan, token) {
-  const expirySeconds = Math.floor(expiryDate.getTime() / 1000);
+async function syncH1Client(name, expiryDate, token) {
+  const expirySeconds = Math.floor(
+    expiryDate.getTime() / 1000
+  );
 
   let existing = await getH1Client(name, token);
 
@@ -110,7 +113,6 @@ async function syncH1Client(name, expiryDate, plan, token) {
       token,
       {
         name,
-        days: plan.days,
         expires_at: expirySeconds
       }
     );
@@ -136,12 +138,13 @@ async function syncH1Client(name, expiryDate, plan, token) {
     throw new Error("Could not load H1 client");
   }
 
-  // Устанавливаем точную дату окончания
   const updated = await h1Request(
     `/clients/${encodeURIComponent(name)}`,
     "PATCH",
     token,
-    { expires_at: expirySeconds }
+    {
+      expires_at: expirySeconds
+    }
   );
 
   if (
@@ -149,10 +152,9 @@ async function syncH1Client(name, expiryDate, plan, token) {
     updated.status >= 300 ||
     updated.data.ok === false
   ) {
-    throw new Error("Could not renew H1 client");
+    throw new Error("Could not update H1 client expiry");
   }
 
-  // Повторно получаем клиента и проверяем подключения
   const verified = await getH1Client(name, token);
 
   if (
@@ -203,6 +205,40 @@ async function syncH1Client(name, expiryDate, plan, token) {
   };
 }
 
+async function getLatestActiveExpiry(base, headers, userId) {
+  const query = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    status: "eq.active",
+    expires_at: "not.is.null",
+    select: "expires_at",
+    order: "expires_at.desc",
+    limit: "1"
+  });
+
+  const response = await fetch(
+    `${base}/rest/v1/subscriptions?${query}`,
+    { headers }
+  );
+
+  if (!response.ok) {
+    throw new Error("Could not load latest active subscription");
+  }
+
+  const rows = await response.json();
+
+  if (!rows.length) {
+    throw new Error("No active subscription found");
+  }
+
+  const expiry = new Date(rows[0].expires_at);
+
+  if (Number.isNaN(expiry.getTime())) {
+    throw new Error("Invalid active subscription expiry");
+  }
+
+  return expiry;
+}
+
 module.exports = async (req, res) => {
   if (req.method !== "POST") {
     return res.status(405).send("Method Not Allowed");
@@ -236,8 +272,13 @@ module.exports = async (req, res) => {
       notification.event !== "payment.succeeded" ||
       !externalId
     ) {
-      return res.status(200).json({ ok: true, ignored: true });
+      return res.status(200).json({
+        ok: true,
+        ignored: true
+      });
     }
+
+    // 1. Проверяем платёж напрямую через YooKassa
 
     const yooPayment = await getYooPayment(
       shopId,
@@ -249,16 +290,22 @@ module.exports = async (req, res) => {
       yooPayment.status !== "succeeded" ||
       yooPayment.paid !== true
     ) {
-      return res.status(200).json({ ok: true, paid: false });
+      return res.status(200).json({
+        ok: true,
+        paid: false
+      });
     }
 
     const base = supabaseUrl.replace(/\/+$/, "");
     const headers = dbHeaders(dbKey);
     const metadata = yooPayment.metadata || {};
 
+    // 2. Находим платёж в Supabase
+
     const paymentQuery = new URLSearchParams({
       external_payment_id: `eq.${externalId}`,
-      select: "id,user_id,amount,currency,status,telegram_notified_at"
+      select: "id,user_id,subscription_id,amount,currency,status,telegram_notified_at",
+      limit: "1"
     });
 
     const paymentResponse = await fetch(
@@ -274,64 +321,42 @@ module.exports = async (req, res) => {
     const payment = payments[0];
 
     if (!payment) {
-      return res.status(200).json({ ok: true, ignored: true });
+      return res.status(200).json({
+        ok: true,
+        ignored: true
+      });
     }
 
     if (
       payment.status !== "pending" &&
       payment.status !== "paid"
     ) {
-      return res.status(200).json({ ok: true, ignored: true });
+      return res.status(200).json({
+        ok: true,
+        ignored: true
+      });
     }
+
+    // 3. Сверяем все платёжные данные
 
     if (
       String(metadata.payment_id) !== String(payment.id) ||
+      String(metadata.subscription_id) !==
+        String(payment.subscription_id) ||
       !metadata.telegram_id ||
       String(yooPayment.amount?.currency) !== "RUB" ||
       String(payment.currency) !== "RUB" ||
-      Number(yooPayment.amount?.value) !== Number(payment.amount)
+      Number(yooPayment.amount?.value) !==
+        Number(payment.amount)
     ) {
       throw new Error("Payment data mismatch");
     }
 
-    const subscriptionId = metadata.subscription_id;
-
-    if (!subscriptionId) {
-      throw new Error("Missing subscription ID");
-    }
-
-    const subQuery = new URLSearchParams({
-      id: `eq.${subscriptionId}`,
-      user_id: `eq.${payment.user_id}`,
-      select: "id,user_id,plan_code,status,starts_at,expires_at,h1_client_name,h1_uuid,h1_subscription_url",
-      limit: "1"
-    });
-
-    const subResponse = await fetch(
-      `${base}/rest/v1/subscriptions?${subQuery}`,
-      { headers }
-    );
-
-    if (!subResponse.ok) {
-      throw new Error("Could not load subscription");
-    }
-
-    const subscriptions = await subResponse.json();
-    const subscription = subscriptions[0];
-
-    if (!subscription) {
-      throw new Error("Subscription not found");
-    }
-
-    const plan = PLANS[subscription.plan_code];
-
-    if (!plan || Number(payment.amount) !== plan.price) {
-      throw new Error("Invalid subscription plan or price");
-    }
+    // 4. Проверяем пользователя
 
     const userQuery = new URLSearchParams({
       id: `eq.${payment.user_id}`,
-      select: "telegram_id",
+      select: "id,telegram_id",
       limit: "1"
     });
 
@@ -354,216 +379,163 @@ module.exports = async (req, res) => {
       throw new Error("Telegram user mismatch");
     }
 
-    let expiryDate;
+    // 5. Проверяем тариф и его стоимость
 
-    if (subscription.status === "pending") {
-      const activeQuery = new URLSearchParams({
-        user_id: `eq.${payment.user_id}`,
-        status: "eq.active",
-        expires_at: "not.is.null",
-        select: "expires_at",
-        order: "expires_at.desc",
-        limit: "1"
-      });
+    const subQuery = new URLSearchParams({
+      id: `eq.${payment.subscription_id}`,
+      user_id: `eq.${payment.user_id}`,
+      select: "id,plan_code",
+      limit: "1"
+    });
 
-      const activeResponse = await fetch(
-        `${base}/rest/v1/subscriptions?${activeQuery}`,
-        { headers }
-      );
+    const subResponse = await fetch(
+      `${base}/rest/v1/subscriptions?${subQuery}`,
+      { headers }
+    );
 
-      if (!activeResponse.ok) {
-        throw new Error("Could not check active subscriptions");
+    if (!subResponse.ok) {
+      throw new Error("Could not load subscription");
+    }
+
+    const subscriptions = await subResponse.json();
+    const subscription = subscriptions[0];
+
+    if (!subscription) {
+      throw new Error("Subscription not found");
+    }
+
+    const plan = PLANS[subscription.plan_code];
+
+    if (
+      !plan ||
+      Number(payment.amount) !== plan.price
+    ) {
+      throw new Error("Invalid subscription plan or price");
+    }
+
+    // 6. Атомарно фиксируем оплату и срок подписки в Supabase
+
+    const activationResponse = await fetch(
+      `${base}/rest/v1/rpc/activate_paid_subscription`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          p_payment_id: payment.id,
+          p_subscription_id: payment.subscription_id,
+          p_external_payment_id: externalId
+        })
       }
+    );
 
-      const activeSubscriptions = await activeResponse.json();
-      const now = new Date();
+    if (!activationResponse.ok) {
+      const errorText = await activationResponse.text();
+      console.error("Activation RPC error:", errorText);
+      throw new Error("Could not activate subscription in database");
+    }
 
-      const previousExpiry = activeSubscriptions[0]?.expires_at
-        ? new Date(activeSubscriptions[0].expires_at)
-        : now;
+    const activation = await activationResponse.json();
 
-      const startDate = previousExpiry > now
-        ? previousExpiry
-        : now;
+    if (
+      !activation?.success ||
+      String(activation.user_id) !== String(payment.user_id) ||
+      String(activation.subscription_id) !==
+        String(payment.subscription_id)
+    ) {
+      throw new Error("Invalid activation result");
+    }
 
-      expiryDate = new Date(
-        startDate.getTime() +
-        plan.days * 24 * 60 * 60 * 1000
-      );
+    const expiryDate = new Date(activation.expires_at);
 
-      const clientName = `tg_${user.telegram_id}`;
+    if (Number.isNaN(expiryDate.getTime())) {
+      throw new Error("Invalid subscription expiry from database");
+    }
 
-      const h1Client = await syncH1Client(
+    // 7. Синхронизируем H1 с самой поздней активной подпиской
+
+    const clientName = `tg_${user.telegram_id}`;
+
+    let h1Client = await syncH1Client(
+      clientName,
+      expiryDate,
+      h1Token
+    );
+
+    // Повторная проверка нужна, если другая покупка успела
+    // продлить подписку во время синхронизации с H1.
+
+    const latestExpiry = await getLatestActiveExpiry(
+      base,
+      headers,
+      user.id
+    );
+
+    if (latestExpiry.getTime() !== expiryDate.getTime()) {
+      h1Client = await syncH1Client(
         clientName,
-        expiryDate,
-        plan,
+        latestExpiry,
         h1Token
       );
-
-      const saveH1Response = await fetch(
-        `${base}/rest/v1/subscriptions?id=eq.${subscription.id}`,
-        {
-          method: "PATCH",
-          headers: dbHeaders(dbKey, {
-            Prefer: "return=representation"
-          }),
-          body: JSON.stringify({
-            h1_client_name: h1Client.name,
-            h1_uuid: h1Client.uuid,
-            h1_subscription_url: h1Client.subscriptionUrl,
-            h1_created_at: new Date().toISOString()
-          })
-        }
-      );
-
-      if (!saveH1Response.ok) {
-        throw new Error("Could not save H1 client data");
-      }
-
-      const activateResponse = await fetch(
-        `${base}/rest/v1/subscriptions?id=eq.${subscription.id}&status=eq.pending`,
-        {
-          method: "PATCH",
-          headers: dbHeaders(dbKey, {
-            Prefer: "return=representation"
-          }),
-          body: JSON.stringify({
-            status: "active",
-            starts_at: startDate.toISOString(),
-            expires_at: expiryDate.toISOString()
-          })
-        }
-      );
-
-      if (!activateResponse.ok) {
-        throw new Error("Could not activate subscription");
-      }
-
-      const activated = await activateResponse.json();
-
-      if (!activated.length) {
-        const check = await fetch(
-          `${base}/rest/v1/subscriptions?id=eq.${subscription.id}&select=status`,
-          { headers }
-        );
-
-        if (!check.ok) {
-          throw new Error("Could not verify subscription");
-        }
-
-        const rows = await check.json();
-
-        if (rows[0]?.status !== "active") {
-          throw new Error("Subscription activation failed");
-        }
-      }
-    } else if (subscription.status === "active") {
-      expiryDate = new Date(subscription.expires_at);
-
-      if (
-        !subscription.expires_at ||
-        Number.isNaN(expiryDate.getTime())
-      ) {
-        throw new Error("Active subscription has no valid expiry date");
-      }
-
-      if (!subscription.h1_subscription_url) {
-        const clientName = `tg_${user.telegram_id}`;
-
-        const h1Client = await syncH1Client(
-          clientName,
-          expiryDate,
-          plan,
-          h1Token
-        );
-
-        const saveResponse = await fetch(
-          `${base}/rest/v1/subscriptions?id=eq.${subscription.id}`,
-          {
-            method: "PATCH",
-            headers: dbHeaders(dbKey),
-            body: JSON.stringify({
-              h1_client_name: h1Client.name,
-              h1_uuid: h1Client.uuid,
-              h1_subscription_url: h1Client.subscriptionUrl,
-              h1_created_at: new Date().toISOString()
-            })
-          }
-        );
-
-        if (!saveResponse.ok) {
-          throw new Error("Could not save H1 client data");
-        }
-      }
-    } else {
-      return res.status(200).json({ ok: true, ignored: true });
     }
 
-    if (payment.status === "pending") {
-      const paidResponse = await fetch(
-        `${base}/rest/v1/payments?id=eq.${payment.id}&status=eq.pending`,
-        {
-          method: "PATCH",
-          headers: dbHeaders(dbKey, {
-            Prefer: "return=representation"
-          }),
-          body: JSON.stringify({ status: "paid" })
-        }
-      );
+    // 8. Сохраняем данные H1 в записи этой подписки
 
-      if (!paidResponse.ok) {
-        throw new Error("Could not update payment");
+    const saveH1Response = await fetch(
+      `${base}/rest/v1/subscriptions?id=eq.${subscription.id}`,
+      {
+        method: "PATCH",
+        headers: dbHeaders(dbKey, {
+          Prefer: "return=representation"
+        }),
+        body: JSON.stringify({
+          h1_client_name: h1Client.name,
+          h1_uuid: h1Client.uuid,
+          h1_subscription_url: h1Client.subscriptionUrl,
+          h1_created_at: new Date().toISOString()
+        })
       }
+    );
 
-      const paidRows = await paidResponse.json();
-
-      if (!paidRows.length) {
-        const check = await fetch(
-          `${base}/rest/v1/payments?id=eq.${payment.id}&select=status`,
-          { headers }
-        );
-
-        if (!check.ok) {
-          throw new Error("Could not verify payment status");
-        }
-
-        const rows = await check.json();
-
-        if (rows[0]?.status !== "paid") {
-          throw new Error("Payment status update failed");
-        }
-      }
+    if (!saveH1Response.ok) {
+      throw new Error("Could not save H1 client data");
     }
 
-    if (!payment.telegram_notified_at) {
-      const linkQuery = new URLSearchParams({
-        id: `eq.${subscription.id}`,
-        select: "h1_subscription_url",
-        limit: "1"
-      });
+    const savedRows = await saveH1Response.json();
 
-      const linkResponse = await fetch(
-        `${base}/rest/v1/subscriptions?${linkQuery}`,
-        { headers }
-      );
+    if (!savedRows.length) {
+      throw new Error("H1 client data save was not confirmed");
+    }
 
-      if (!linkResponse.ok) {
-        throw new Error("Could not load H1 subscription link");
-      }
+    // 9. Проверяем, не отправляли ли уже уведомление
 
-      const linkRows = await linkResponse.json();
-      const subscriptionUrl = linkRows[0]?.h1_subscription_url;
+    const notificationQuery = new URLSearchParams({
+      id: `eq.${payment.id}`,
+      select: "telegram_notified_at",
+      limit: "1"
+    });
 
-      if (!subscriptionUrl) {
-        throw new Error("H1 subscription link is missing");
-      }
+    const notificationCheck = await fetch(
+      `${base}/rest/v1/payments?${notificationQuery}`,
+      { headers }
+    );
 
+    if (!notificationCheck.ok) {
+      throw new Error("Could not check notification status");
+    }
+
+    const notificationRows = await notificationCheck.json();
+
+    if (!notificationRows[0]) {
+      throw new Error("Payment record disappeared");
+    }
+
+    if (!notificationRows[0].telegram_notified_at) {
       await sendTelegram(
         token,
         user.telegram_id,
         `Оплата успешно получена!\n\n` +
         `Подписка ippi VPN «${plan.title}» активирована.\n\n` +
-        `Твоя персональная ссылка:\n${subscriptionUrl}\n\n` +
+        `Твоя персональная ссылка:\n${h1Client.subscriptionUrl}\n\n` +
         `Добавь её в Happ или INCY.`
       );
 
@@ -571,7 +543,9 @@ module.exports = async (req, res) => {
         `${base}/rest/v1/payments?id=eq.${payment.id}&telegram_notified_at=is.null`,
         {
           method: "PATCH",
-          headers,
+          headers: dbHeaders(dbKey, {
+            Prefer: "return=representation"
+          }),
           body: JSON.stringify({
             telegram_notified_at: new Date().toISOString()
           })
@@ -591,6 +565,8 @@ module.exports = async (req, res) => {
   } catch (error) {
     console.error("YooKassa webhook error:", error.message);
 
-    return res.status(500).json({ ok: false });
+    return res.status(500).json({
+      ok: false
+    });
   }
 };
