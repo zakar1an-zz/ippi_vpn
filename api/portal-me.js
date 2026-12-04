@@ -115,7 +115,7 @@ module.exports = async (req, res) => {
 
     const now = Date.now();
 
-    // Сначала ищем действующую подтверждённую подписку.
+    // Ищем действующие подписки.
     const activeSubscriptions = subscriptions.filter(sub => {
       if (sub.status !== "active" || !sub.expires_at) {
         return false;
@@ -138,10 +138,30 @@ module.exports = async (req, res) => {
       return true;
     });
 
-    let subscription = activeSubscriptions[0] || null;
+    // В первую очередь выбираем действующую запись,
+    // в которой уже сохранена персональная ссылка H1.
+    let subscription =
+      activeSubscriptions.find(sub =>
+        typeof sub.h1_subscription_url === "string" &&
+        sub.h1_subscription_url.trim() !== ""
+      ) ||
+      activeSubscriptions[0] ||
+      null;
 
-    // Если активной нет, показываем последнюю завершённую
-    // или подтверждённую запись с датой окончания.
+    // Если действующей подписки нет, ищем последнюю
+    // активную запись с персональной ссылкой.
+    if (!subscription) {
+      subscription = subscriptions.find(sub =>
+        sub.status === "active" &&
+        typeof sub.h1_subscription_url === "string" &&
+        sub.h1_subscription_url.trim() !== "" &&
+        sub.expires_at &&
+        Number.isFinite(new Date(sub.expires_at).getTime())
+      ) || null;
+    }
+
+    // Если ссылка не найдена, оставляем последнюю
+    // подтверждённую запись с датой окончания.
     if (!subscription) {
       subscription = subscriptions.find(sub =>
         sub.status === "active" &&
