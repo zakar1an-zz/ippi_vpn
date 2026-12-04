@@ -194,6 +194,18 @@
         <p class="notice">Награда: 5 бесплатных дней за первую успешную оплату приглашённого друга. Максимум — 15 бонусных дней за календарный месяц.</p>
         <p class="notice">Бонусные дни пока отображаются как условия программы и будут начисляться после подключения автоматического подтверждения реферальных оплат.</p>
       </div>
+
+      <h2 class="section-title">Веб-кабинет</h2>
+      <div class="card">
+        <strong>Твой личный кабинет ippi</strong>
+        <p class="notice">Открывай кабинет в браузере, проверяй подписку и продлевай её даже без Telegram.</p>
+        <div class="ref-link" id="portalLink">Создаём личную ссылку...</div>
+        <div class="ref-buttons">
+          <button class="ref-copy" onclick="copyPortalLink()">Скопировать</button>
+          <button class="ref-share" onclick="openPortal()">Открыть ↗</button>
+        </div>
+      </div>
+
       <h2 class="section-title">Поддержка</h2>
       <a class="support" href="#" onclick="return supportClick(event)">Написать в поддержку ↗</a>
     </section>
@@ -286,6 +298,7 @@
 
   let plan = {price:449,name:'3 месяца'};
   let referralLink = '';
+  let portalUrl = '';
   const PAYMENT_STORAGE_PREFIX = 'ippi_pending_payment_';
 
   function createRequestKey() {
@@ -537,6 +550,76 @@
     countElement.textContent = Number(referral.count || 0).toLocaleString('ru-RU');
   }
 
+  async function loadPortalLink() {
+    const element = document.getElementById('portalLink');
+
+    if (!tg?.initData) {
+      element.textContent = 'Открой кабинет через Telegram, чтобы получить ссылку.';
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/portal-link', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({initData: tg.initData})
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success || !data.portalUrl) {
+        throw new Error(data.error || 'Не удалось создать ссылку');
+      }
+
+      portalUrl = data.portalUrl;
+      element.textContent = portalUrl;
+
+    } catch (error) {
+      console.error('Portal link error:', error);
+      element.textContent = 'Не удалось получить ссылку. Открой кабинет позже.';
+    }
+  }
+
+  async function copyPortalLink() {
+    if (!portalUrl) {
+      showMessage('Личная ссылка ещё не загружена.');
+      return;
+    }
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(portalUrl);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = portalUrl;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        textarea.remove();
+        if (!copied) throw new Error('Copy failed');
+      }
+      showMessage('Ссылка скопирована!');
+    } catch (error) {
+      console.error('Copy portal link error:', error);
+      showMessage('Не удалось скопировать ссылку.');
+    }
+  }
+
+  function openPortal() {
+    if (!portalUrl) {
+      showMessage('Личная ссылка ещё не загружена.');
+      return;
+    }
+
+    if (tg?.openLink) {
+      tg.openLink(portalUrl);
+    } else {
+      window.open(portalUrl, '_blank');
+    }
+  }
+
   async function copyReferral() {
     if (!referralLink) { showMessage('Реферальная ссылка ещё загружается.'); return; }
     try {
@@ -580,6 +663,8 @@
         'Запусти Mini App через бота ippi VPN';
       showPayments([]);
       showReferral(null);
+      document.getElementById('portalLink').textContent =
+        'Открой кабинет через Telegram, чтобы получить ссылку.';
       return;
     }
 
@@ -611,6 +696,8 @@
       showPayments(data.payments || []);
       showReferral(data.referral || null);
       cleanupPendingPayments(data.payments || []);
+
+      await loadPortalLink();
 
     } catch(error) {
       console.error('Account loading error:',error);
@@ -670,8 +757,6 @@
         savePendingPayment(planCode,pending);
       }
 
-      // Всегда обращаемся к серверу: он проверяет актуальный статус платежа.
-      // Сохранённая ссылка не открывается напрямую, чтобы не повторять отменённый платёж.
       const response = await fetch('/api/create-order',{
         method:'POST',
         headers:{'Content-Type':'application/json'},
