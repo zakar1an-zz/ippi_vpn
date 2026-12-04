@@ -5,23 +5,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#050b16">
-  <title>Личный кабинет — ippi VPN</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <title>Личный кабинет — ippi VPN">
   <style>
     :root {
       --bg:#050b16;
       --panel:#0c1628;
-      --panel2:#10233d;
       --line:rgba(104,174,255,.15);
       --text:#f2f7ff;
       --muted:#8295b4;
       --blue:#28aaff;
-      --green:#42d9a0;
     }
     *{box-sizing:border-box}
     body {
-      margin:0;
-      padding:0 16px 40px;
+      margin:0;padding:0 16px 40px;
       background:radial-gradient(ellipse at 50% -15%,rgba(0,132,255,.2),transparent 48%),var(--bg);
       color:var(--text);
       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
@@ -30,7 +26,6 @@
     .app{max-width:480px;margin:auto;padding-top:calc(env(safe-area-inset-top) + 22px)}
     .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:30px}
     .brand{font-size:23px;font-weight:850;letter-spacing:-.7px}
-    .brand span{color:#f2f7ff}
     .logo{width:39px;height:39px;border-radius:13px;background:linear-gradient(145deg,#38baff,#0755bb);display:grid;place-items:center;box-shadow:0 5px 25px #168fff55}
     .brand-wrap{display:flex;align-items:center;gap:10px}
     .eyebrow{font-size:11px;color:var(--muted);letter-spacing:1.5px;text-transform:uppercase;margin:0 0 8px}
@@ -49,11 +44,9 @@
     .key{background:#071426;border:1px solid var(--line);padding:13px;border-radius:12px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;color:#9bd9ff;user-select:text;margin-top:12px}
     .button{width:100%;border:0;border-radius:14px;padding:14px 12px;font-weight:750;color:white;background:linear-gradient(100deg,#0879d9,#28b5ff);margin-top:12px}
     .button.secondary{background:#14243b;border:1px solid var(--line);color:#9bd9ff}
-    .button:disabled{opacity:.5;cursor:not-allowed}
+    .button:disabled{opacity:.4;cursor:not-allowed}
     .grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
     .grid .button{font-size:12px}
-    #qr{display:flex;justify-content:center;align-items:center;background:#fff;border-radius:15px;padding:14px;width:max-content;max-width:100%;min-height:180px;margin:15px auto 5px}
-    #qr img,#qr canvas{max-width:100%;height:auto}
     .payment{padding:13px 0;border-bottom:1px solid var(--line)}
     .payment:last-child{border-bottom:0}
     .payment strong{font-size:13px}
@@ -65,7 +58,6 @@
     .hidden{display:none!important}
     .divider{height:1px;background:var(--line);margin:15px 0}
     .step{font-size:13px;line-height:1.55;color:#dceaff;margin:12px 0}
-    .step strong{color:#fff}
   </style>
 </head>
 <body>
@@ -73,7 +65,7 @@
   <header class="top">
     <div class="brand-wrap">
       <div class="logo">✦</div>
-      <div class="brand">ippi <span>VPN</span></div>
+      <div class="brand">ippi VPN</div>
     </div>
     <div class="muted">Личный кабинет</div>
   </header>
@@ -128,16 +120,12 @@
       <strong>Твоя персональная ссылка</strong>
       <p class="notice">Это личная ссылка подписки. Не передавай её другим людям.</p>
       <div class="key" id="subscriptionKey">Загружаем ссылку...</div>
-      <button class="button" onclick="copySubscription()">Скопировать ссылку</button>
+      <button class="button" id="copyButton" onclick="copySubscription()">Скопировать ссылку</button>
       <div class="grid">
-        <button class="button secondary" onclick="openApp('incy')">Открыть INCY</button>
-        <button class="button secondary" onclick="openApp('happ')">Открыть Happ</button>
+        <button class="button secondary" id="incyButton" onclick="openApp('incy')">Открыть в INCY</button>
+        <button class="button secondary" id="happButton" onclick="openApp('happ')">Открыть в Happ</button>
       </div>
-      <p class="notice">Если приложение не открылось автоматически, скопируй ссылку и добавь её в приложении вручную.</p>
-      <div class="divider"></div>
-      <strong>QR-код для импорта</strong>
-      <div id="qr">QR-код появится здесь</div>
-      <p class="notice" style="text-align:center">Открой приложение для подключения и отсканируй этот QR-код.</p>
+      <p class="notice" id="importNotice">Если приложение не открылось, скопируй ссылку и добавь её вручную.</p>
     </section>
 
     <h2 class="section-title">История платежей</h2>
@@ -171,8 +159,8 @@
     if (!value) return 'Не указана';
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return 'Не указана';
-    return date.toLocaleDateString('ru-RU',{
-      day:'numeric',month:'long',year:'numeric'
+    return date.toLocaleDateString('ru-RU', {
+      day:'numeric', month:'long', year:'numeric'
     });
   }
 
@@ -208,8 +196,7 @@
         throw new Error(data.error || 'Не удалось подтвердить доступ.');
       }
 
-      // Убираем секретный токен из адресной строки после входа.
-      window.history.replaceState({},document.title,'/portal.html');
+      window.history.replaceState({}, document.title, '/portal.html');
     }
   }
 
@@ -236,27 +223,33 @@
     document.getElementById('greeting').textContent =
       user.first_name ? 'Привет, ' + user.first_name : 'Личный кабинет';
 
+    const statusElement = document.getElementById('status');
+
     if (!subscription) {
-      document.getElementById('status').textContent = 'Нет подписки';
+      statusElement.textContent = 'Нет подписки';
+      statusElement.style.background = '#49321d';
+      statusElement.style.color = '#ffc27a';
       document.getElementById('days').textContent = '—';
       document.getElementById('expiry').textContent = 'Активная подписка не найдена.';
       document.getElementById('plan').textContent = 'Нет активного тарифа';
       document.getElementById('planStatus').textContent = 'Не активна';
       document.getElementById('planExpiry').textContent = '—';
-      document.getElementById('subscriptionKey').textContent = 'Ссылка подписки пока недоступна.';
-      document.getElementById('qr').textContent = 'Нет ссылки для QR-кода';
+      document.getElementById('subscriptionKey').textContent = 'Ссылка подписки пока не выдана.';
+      setImportButtons(false);
     } else {
       const active = subscription.status === 'active' &&
-        (!subscription.expiresAt || new Date(subscription.expiresAt).getTime() > Date.now());
+        (!subscription.expiresAt ||
+        new Date(subscription.expiresAt).getTime() > Date.now());
 
-      document.getElementById('status').textContent = active ? 'Активна' : 'Истекла';
-      document.getElementById('status').style.background = active ? '#123b32' : '#49321d';
-      document.getElementById('status').style.color = active ? '#75e5b9' : '#ffc27a';
+      statusElement.textContent = active ? 'Активна' : 'Истекла';
+      statusElement.style.background = active ? '#123b32' : '#49321d';
+      statusElement.style.color = active ? '#75e5b9' : '#ffc27a';
 
       const daysRemaining = Number(subscription.daysRemaining);
+
       document.getElementById('days').textContent =
         active && Number.isFinite(daysRemaining)
-          ? Math.max(0,daysRemaining).toLocaleString('ru-RU')
+          ? Math.max(0, daysRemaining).toLocaleString('ru-RU')
           : '0';
 
       document.getElementById('expiry').innerHTML =
@@ -268,29 +261,10 @@
 
       subscriptionUrl = subscription.subscriptionUrl || '';
 
-      const keyElement = document.getElementById('subscriptionKey');
-      const qrElement = document.getElementById('qr');
+      document.getElementById('subscriptionKey').textContent =
+        subscriptionUrl || 'Ссылка подписки пока не выдана.';
 
-      if (subscriptionUrl) {
-        keyElement.textContent = subscriptionUrl;
-        qrElement.replaceChildren();
-
-        if (window.QRCode) {
-          new QRCode(qrElement,{
-            text:subscriptionUrl,
-            width:190,
-            height:190,
-            colorDark:'#071426',
-            colorLight:'#ffffff',
-            correctLevel:QRCode.CorrectLevel.M
-          });
-        } else {
-          qrElement.textContent = 'Не удалось загрузить генератор QR-кода. Используй ссылку выше.';
-        }
-      } else {
-        keyElement.textContent = 'Ссылка подписки пока не выдана.';
-        qrElement.textContent = 'Нет ссылки для QR-кода';
-      }
+      setImportButtons(Boolean(subscriptionUrl));
     }
 
     renderPayments(data.payments || []);
@@ -298,6 +272,16 @@
     document.getElementById('loading').classList.add('hidden');
     document.getElementById('errorScreen').classList.add('hidden');
     document.getElementById('content').classList.remove('hidden');
+  }
+
+  function setImportButtons(enabled) {
+    document.getElementById('copyButton').disabled = !enabled;
+    document.getElementById('incyButton').disabled = !enabled;
+    document.getElementById('happButton').disabled = !enabled;
+
+    document.getElementById('importNotice').textContent = enabled
+      ? 'Нажми на нужное приложение — откроется импорт подписки. Если приложение не открылось, скопируй ссылку и добавь её вручную.'
+      : 'Кнопки подключения станут доступны, когда персональная ссылка будет выдана.';
   }
 
   function renderPayments(payments) {
@@ -336,9 +320,8 @@
         : 'Дата не указана';
 
       details.textContent = date + ' · ' + status;
-
-      row.append(title,amount);
-      item.append(row,details);
+      row.append(title, amount);
+      item.append(row, details);
       container.appendChild(item);
     });
   }
@@ -375,10 +358,12 @@
       return;
     }
 
-    // Схемы открытия приложений добавим после проверки их официальной поддержки.
-    copySubscription();
-    alert('Ссылка скопирована. Открой ' + (app === 'incy' ? 'INCY' : 'Happ') +
-      ' и добавь её в приложении.');
+    const encodedUrl = encodeURIComponent(subscriptionUrl);
+    const deepLink = app === 'incy'
+      ? 'incy://import/' + encodedUrl
+      : 'happ://add/' + encodedUrl;
+
+    window.location.href = deepLink;
   }
 
   async function start() {
@@ -386,7 +371,7 @@
       await authenticate();
       await loadPortal();
     } catch (error) {
-      console.error('Portal error:',error);
+      console.error('Portal error:', error);
       showError(error.message || 'Не удалось открыть личный кабинет.');
     }
   }
