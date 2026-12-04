@@ -1,10 +1,11 @@
+
 const TELEGRAM_API = "https://api.telegram.org";
 
 const PLANS = {
-  "1_month": { price: 160, title: "1 месяц" },
-  "3_months": { price: 449, title: "3 месяца" },
-  "6_months": { price: 849, title: "6 месяцев" },
-  "12_months": { price: 1599, title: "12 месяцев" }
+  "1_month": { price: 160, days: 30, title: "1 месяц" },
+  "3_months": { price: 449, days: 90, title: "3 месяца" },
+  "6_months": { price: 849, days: 180, title: "6 месяцев" },
+  "12_months": { price: 1599, days: 365, title: "12 месяцев" }
 };
 
 function dbHeaders(key, extra = {}) {
@@ -100,6 +101,10 @@ async function getH1Client(name, token) {
 }
 
 async function syncH1Client(name, expiryDate, plan, token) {
+  if (!plan || !Number.isInteger(plan.days) || plan.days <= 0) {
+    throw new Error("Invalid H1 subscription plan");
+  }
+
   const expirySeconds = Math.floor(
     expiryDate.getTime() / 1000
   );
@@ -113,6 +118,7 @@ async function syncH1Client(name, expiryDate, plan, token) {
       token,
       {
         name,
+        days: plan.days,
         expires_at: expirySeconds
       }
     );
@@ -337,7 +343,7 @@ module.exports = async (req, res) => {
       });
     }
 
-    // 3. Сверяем все платёжные данные
+    // 3. Сверяем платёжные данные
 
     if (
       String(metadata.payment_id) !== String(payment.id) ||
@@ -379,7 +385,7 @@ module.exports = async (req, res) => {
       throw new Error("Telegram user mismatch");
     }
 
-    // 5. Проверяем тариф и его стоимость
+    // 5. Проверяем тариф и стоимость
 
     const subQuery = new URLSearchParams({
       id: `eq.${payment.subscription_id}`,
@@ -413,7 +419,7 @@ module.exports = async (req, res) => {
       throw new Error("Invalid subscription plan or price");
     }
 
-    // 6. Атомарно фиксируем оплату и срок подписки в Supabase
+    // 6. Атомарно фиксируем оплату и срок подписки
 
     const activationResponse = await fetch(
       `${base}/rest/v1/rpc/activate_paid_subscription`,
@@ -458,11 +464,11 @@ module.exports = async (req, res) => {
     let h1Client = await syncH1Client(
       clientName,
       expiryDate,
+      plan,
       h1Token
     );
 
-    // Повторная проверка нужна, если другая покупка успела
-    // продлить подписку во время синхронизации с H1.
+    // Повторно проверяем срок на случай другой покупки
 
     const latestExpiry = await getLatestActiveExpiry(
       base,
@@ -474,11 +480,12 @@ module.exports = async (req, res) => {
       h1Client = await syncH1Client(
         clientName,
         latestExpiry,
+        plan,
         h1Token
       );
     }
 
-    // 8. Сохраняем данные H1 в записи этой подписки
+    // 8. Сохраняем данные H1 в записи подписки
 
     const saveH1Response = await fetch(
       `${base}/rest/v1/subscriptions?id=eq.${subscription.id}`,
@@ -506,7 +513,7 @@ module.exports = async (req, res) => {
       throw new Error("H1 client data save was not confirmed");
     }
 
-    // 9. Проверяем, не отправляли ли уже уведомление
+    // 9. Проверяем статус уведомления
 
     const notificationQuery = new URLSearchParams({
       id: `eq.${payment.id}`,
