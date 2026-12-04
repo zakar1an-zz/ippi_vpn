@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#050b16">
-  <title>Личный кабинет — ippi VPN">
+  <title>Личный кабинет — ippi VPN</title>
   <style>
     :root {
       --bg:#050b16;
@@ -79,7 +79,7 @@
     <h2 style="margin:0 0 10px">Не удалось открыть кабинет</h2>
     <p class="notice error" id="errorText">Ссылка недействительна или срок её действия истёк.</p>
     <p class="notice">Открой личный кабинет по персональной ссылке из приложения ippi VPN или напиши в поддержку.</p>
-    <a class="support" style="margin-top:18px" href="https://t.me/ippi_support" target="_blank">Написать в поддержку ↗</a>
+    <a class="support" style="margin-top:18px" href="https://t.me/ippi_support" target="_blank" rel="noopener noreferrer">Написать в поддержку ↗</a>
   </div>
 
   <main id="content" class="hidden">
@@ -140,7 +140,7 @@
       <p class="step">3. Не помогло — напишите в поддержку, ответим.</p>
       <div class="divider"></div>
       <strong>Поддержка</strong>
-      <a class="support" style="margin-top:13px" href="https://t.me/ippi_support" target="_blank">Написать в поддержку ↗</a>
+      <a class="support" style="margin-top:13px" href="https://t.me/ippi_support" target="_blank" rel="noopener noreferrer">Написать в поддержку ↗</a>
     </section>
   </main>
 </div>
@@ -152,7 +152,9 @@
     document.getElementById('loading').classList.add('hidden');
     document.getElementById('content').classList.add('hidden');
     document.getElementById('errorScreen').classList.remove('hidden');
-    if (message) document.getElementById('errorText').textContent = message;
+    if (message) {
+      document.getElementById('errorText').textContent = message;
+    }
   }
 
   function formatDate(value) {
