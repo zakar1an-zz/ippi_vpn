@@ -1,0 +1,397 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050b16">
+  <title>Личный кабинет — ippi VPN</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg:#050b16;
+      --panel:#0c1628;
+      --panel2:#10233d;
+      --line:rgba(104,174,255,.15);
+      --text:#f2f7ff;
+      --muted:#8295b4;
+      --blue:#28aaff;
+      --green:#42d9a0;
+    }
+    *{box-sizing:border-box}
+    body {
+      margin:0;
+      padding:0 16px 40px;
+      background:radial-gradient(ellipse at 50% -15%,rgba(0,132,255,.2),transparent 48%),var(--bg);
+      color:var(--text);
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    }
+    button{font:inherit;cursor:pointer}
+    .app{max-width:480px;margin:auto;padding-top:calc(env(safe-area-inset-top) + 22px)}
+    .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:30px}
+    .brand{font-size:23px;font-weight:850;letter-spacing:-.7px}
+    .brand span{color:#f2f7ff}
+    .logo{width:39px;height:39px;border-radius:13px;background:linear-gradient(145deg,#38baff,#0755bb);display:grid;place-items:center;box-shadow:0 5px 25px #168fff55}
+    .brand-wrap{display:flex;align-items:center;gap:10px}
+    .eyebrow{font-size:11px;color:var(--muted);letter-spacing:1.5px;text-transform:uppercase;margin:0 0 8px}
+    h1{font-size:28px;letter-spacing:-1px;margin:0 0 7px}
+    .subtitle{font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 22px}
+    .card{background:linear-gradient(145deg,#10233d,#0b1424);border:1px solid var(--line);border-radius:21px;padding:19px;margin-bottom:13px}
+    .status-card{background:radial-gradient(ellipse at 100% 0%,rgba(40,170,255,.17),transparent 48%),linear-gradient(145deg,#102744,#091526);border-color:rgba(55,169,255,.38)}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .muted{color:var(--muted);font-size:12px}
+    .status{font-size:11px;font-weight:800;letter-spacing:.5px;padding:7px 10px;border-radius:20px;background:#123b32;color:#75e5b9}
+    .days{font-size:54px;font-weight:850;letter-spacing:-2px;color:#55bdff;margin-top:22px;line-height:1}
+    .days-label{font-size:10px;letter-spacing:2px;color:#a8c9e8;margin-top:8px}
+    .expiry{font-size:12px;color:#a9bfdc;margin-top:17px}
+    .expiry strong{color:#e6f3ff}
+    .section-title{font-size:17px;font-weight:750;margin:25px 0 12px}
+    .key{background:#071426;border:1px solid var(--line);padding:13px;border-radius:12px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;color:#9bd9ff;user-select:text;margin-top:12px}
+    .button{width:100%;border:0;border-radius:14px;padding:14px 12px;font-weight:750;color:white;background:linear-gradient(100deg,#0879d9,#28b5ff);margin-top:12px}
+    .button.secondary{background:#14243b;border:1px solid var(--line);color:#9bd9ff}
+    .button:disabled{opacity:.5;cursor:not-allowed}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+    .grid .button{font-size:12px}
+    #qr{display:flex;justify-content:center;align-items:center;background:#fff;border-radius:15px;padding:14px;width:max-content;max-width:100%;min-height:180px;margin:15px auto 5px}
+    #qr img,#qr canvas{max-width:100%;height:auto}
+    .payment{padding:13px 0;border-bottom:1px solid var(--line)}
+    .payment:last-child{border-bottom:0}
+    .payment strong{font-size:13px}
+    .payment small{display:block;color:var(--muted);font-size:11px;margin-top:5px}
+    .support{display:block;text-decoration:none;text-align:center;padding:15px;border:1px solid var(--line);border-radius:14px;color:#8ed2ff;background:#10243c;font-size:13px;font-weight:700}
+    .notice{font-size:12px;line-height:1.55;color:var(--muted);margin:12px 0 0}
+    .error{color:#ff9b9b}
+    .loading{text-align:center;padding:65px 15px;color:var(--muted);font-size:13px;line-height:1.6}
+    .hidden{display:none!important}
+    .divider{height:1px;background:var(--line);margin:15px 0}
+    .step{font-size:13px;line-height:1.55;color:#dceaff;margin:12px 0}
+    .step strong{color:#fff}
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand-wrap">
+      <div class="logo">✦</div>
+      <div class="brand">ippi <span>VPN</span></div>
+    </div>
+    <div class="muted">Личный кабинет</div>
+  </header>
+
+  <div id="loading" class="loading">
+    <div style="font-size:25px;margin-bottom:12px">✦</div>
+    Проверяем доступ к личному кабинету...
+  </div>
+
+  <div id="errorScreen" class="card hidden">
+    <h2 style="margin:0 0 10px">Не удалось открыть кабинет</h2>
+    <p class="notice error" id="errorText">Ссылка недействительна или срок её действия истёк.</p>
+    <p class="notice">Открой личный кабинет по персональной ссылке из приложения ippi VPN или напиши в поддержку.</p>
+    <a class="support" style="margin-top:18px" href="https://t.me/ippi_support" target="_blank">Написать в поддержку ↗</a>
+  </div>
+
+  <main id="content" class="hidden">
+    <p class="eyebrow">Твой аккаунт</p>
+    <h1 id="greeting">Личный кабинет</h1>
+    <p class="subtitle">Управляй подпиской ippi VPN прямо из браузера.</p>
+
+    <section class="card status-card">
+      <div class="row">
+        <strong>Подписка ippi VPN</strong>
+        <span class="status" id="status">Проверяем</span>
+      </div>
+      <div class="days" id="days">—</div>
+      <div class="days-label">ДНЕЙ ОСТАЛОСЬ</div>
+      <div class="expiry" id="expiry">Загружаем данные...</div>
+    </section>
+
+    <h2 class="section-title">Твоя подписка</h2>
+    <section class="card">
+      <div class="row">
+        <span class="muted">Тариф</span>
+        <strong id="plan">—</strong>
+      </div>
+      <div class="divider"></div>
+      <div class="row">
+        <span class="muted">Статус</span>
+        <strong id="planStatus">—</strong>
+      </div>
+      <div class="divider"></div>
+      <div class="row">
+        <span class="muted">Окончание</span>
+        <strong id="planExpiry" style="font-size:12px">—</strong>
+      </div>
+    </section>
+
+    <h2 class="section-title">Подключение</h2>
+    <section class="card">
+      <strong>Твоя персональная ссылка</strong>
+      <p class="notice">Это личная ссылка подписки. Не передавай её другим людям.</p>
+      <div class="key" id="subscriptionKey">Загружаем ссылку...</div>
+      <button class="button" onclick="copySubscription()">Скопировать ссылку</button>
+      <div class="grid">
+        <button class="button secondary" onclick="openApp('incy')">Открыть INCY</button>
+        <button class="button secondary" onclick="openApp('happ')">Открыть Happ</button>
+      </div>
+      <p class="notice">Если приложение не открылось автоматически, скопируй ссылку и добавь её в приложении вручную.</p>
+      <div class="divider"></div>
+      <strong>QR-код для импорта</strong>
+      <div id="qr">QR-код появится здесь</div>
+      <p class="notice" style="text-align:center">Открой приложение для подключения и отсканируй этот QR-код.</p>
+    </section>
+
+    <h2 class="section-title">История платежей</h2>
+    <section class="card" id="payments">
+      <p class="notice">Загружаем платежи...</p>
+    </section>
+
+    <h2 class="section-title">Если не подключается</h2>
+    <section class="card">
+      <p class="step">1. Проверьте, что подписка активна — статус выше.</p>
+      <p class="step">2. В приложении обновите подписку: конфигурация серверов меняется.</p>
+      <p class="step">3. Не помогло — напишите в поддержку, ответим.</p>
+      <div class="divider"></div>
+      <strong>Поддержка</strong>
+      <a class="support" style="margin-top:13px" href="https://t.me/ippi_support" target="_blank">Написать в поддержку ↗</a>
+    </section>
+  </main>
+</div>
+
+<script>
+  let subscriptionUrl = '';
+
+  function showError(message) {
+    document.getElementById('loading').classList.add('hidden');
+    document.getElementById('content').classList.add('hidden');
+    document.getElementById('errorScreen').classList.remove('hidden');
+    if (message) document.getElementById('errorText').textContent = message;
+  }
+
+  function formatDate(value) {
+    if (!value) return 'Не указана';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return 'Не указана';
+    return date.toLocaleDateString('ru-RU',{
+      day:'numeric',month:'long',year:'numeric'
+    });
+  }
+
+  function displayPlan(plan) {
+    const names = {
+      '1_month':'1 месяц',
+      '3_months':'3 месяца',
+      '6_months':'6 месяцев',
+      '12_months':'12 месяцев'
+    };
+    return names[plan] || plan || '—';
+  }
+
+  async function authenticate() {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('token');
+
+    if (token) {
+      if (!/^[a-f0-9]{64}$/i.test(token)) {
+        throw new Error('Ссылка доступа имеет неверный формат.');
+      }
+
+      const response = await fetch('/api/portal-auth', {
+        method:'POST',
+        credentials:'same-origin',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({token})
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.ok) {
+        throw new Error(data.error || 'Не удалось подтвердить доступ.');
+      }
+
+      // Убираем секретный токен из адресной строки после входа.
+      window.history.replaceState({},document.title,'/portal.html');
+    }
+  }
+
+  async function loadPortal() {
+    const response = await fetch('/api/portal-me', {
+      method:'GET',
+      credentials:'same-origin',
+      headers:{'Accept':'application/json'}
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || 'Не удалось загрузить данные кабинета.');
+    }
+
+    renderPortal(data);
+  }
+
+  function renderPortal(data) {
+    const user = data.user || {};
+    const subscription = data.subscription || null;
+
+    document.getElementById('greeting').textContent =
+      user.first_name ? 'Привет, ' + user.first_name : 'Личный кабинет';
+
+    if (!subscription) {
+      document.getElementById('status').textContent = 'Нет подписки';
+      document.getElementById('days').textContent = '—';
+      document.getElementById('expiry').textContent = 'Активная подписка не найдена.';
+      document.getElementById('plan').textContent = 'Нет активного тарифа';
+      document.getElementById('planStatus').textContent = 'Не активна';
+      document.getElementById('planExpiry').textContent = '—';
+      document.getElementById('subscriptionKey').textContent = 'Ссылка подписки пока недоступна.';
+      document.getElementById('qr').textContent = 'Нет ссылки для QR-кода';
+    } else {
+      const active = subscription.status === 'active' &&
+        (!subscription.expiresAt || new Date(subscription.expiresAt).getTime() > Date.now());
+
+      document.getElementById('status').textContent = active ? 'Активна' : 'Истекла';
+      document.getElementById('status').style.background = active ? '#123b32' : '#49321d';
+      document.getElementById('status').style.color = active ? '#75e5b9' : '#ffc27a';
+
+      const daysRemaining = Number(subscription.daysRemaining);
+      document.getElementById('days').textContent =
+        active && Number.isFinite(daysRemaining)
+          ? Math.max(0,daysRemaining).toLocaleString('ru-RU')
+          : '0';
+
+      document.getElementById('expiry').innerHTML =
+        'Действует до <strong>' + formatDate(subscription.expiresAt) + '</strong>';
+
+      document.getElementById('plan').textContent = displayPlan(subscription.plan);
+      document.getElementById('planStatus').textContent = active ? 'Активна' : 'Истекла';
+      document.getElementById('planExpiry').textContent = formatDate(subscription.expiresAt);
+
+      subscriptionUrl = subscription.subscriptionUrl || '';
+
+      const keyElement = document.getElementById('subscriptionKey');
+      const qrElement = document.getElementById('qr');
+
+      if (subscriptionUrl) {
+        keyElement.textContent = subscriptionUrl;
+        qrElement.replaceChildren();
+
+        if (window.QRCode) {
+          new QRCode(qrElement,{
+            text:subscriptionUrl,
+            width:190,
+            height:190,
+            colorDark:'#071426',
+            colorLight:'#ffffff',
+            correctLevel:QRCode.CorrectLevel.M
+          });
+        } else {
+          qrElement.textContent = 'Не удалось загрузить генератор QR-кода. Используй ссылку выше.';
+        }
+      } else {
+        keyElement.textContent = 'Ссылка подписки пока не выдана.';
+        qrElement.textContent = 'Нет ссылки для QR-кода';
+      }
+    }
+
+    renderPayments(data.payments || []);
+
+    document.getElementById('loading').classList.add('hidden');
+    document.getElementById('errorScreen').classList.add('hidden');
+    document.getElementById('content').classList.remove('hidden');
+  }
+
+  function renderPayments(payments) {
+    const container = document.getElementById('payments');
+    container.replaceChildren();
+
+    if (!Array.isArray(payments) || payments.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'notice';
+      empty.textContent = 'Платежей пока нет.';
+      container.appendChild(empty);
+      return;
+    }
+
+    payments.forEach(payment => {
+      const item = document.createElement('div');
+      item.className = 'payment';
+
+      const row = document.createElement('div');
+      row.className = 'row';
+
+      const title = document.createElement('strong');
+      title.textContent = 'Оплата ippi VPN';
+
+      const amount = document.createElement('strong');
+      amount.textContent = Number(payment.amount || 0).toLocaleString('ru-RU') + ' ₽';
+
+      const details = document.createElement('small');
+      const status = payment.status === 'paid' ? 'Успешно' :
+        payment.status === 'pending' ? 'Ожидает оплаты' :
+        payment.status === 'failed' ? 'Не прошла' :
+        payment.status || 'Неизвестно';
+
+      const date = payment.created_at
+        ? new Date(payment.created_at).toLocaleDateString('ru-RU')
+        : 'Дата не указана';
+
+      details.textContent = date + ' · ' + status;
+
+      row.append(title,amount);
+      item.append(row,details);
+      container.appendChild(item);
+    });
+  }
+
+  async function copySubscription() {
+    if (!subscriptionUrl) {
+      alert('Ссылка подписки пока недоступна.');
+      return;
+    }
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(subscriptionUrl);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = subscriptionUrl;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        textarea.remove();
+        if (!copied) throw new Error('Copy failed');
+      }
+      alert('Ссылка скопирована!');
+    } catch (error) {
+      alert('Не удалось скопировать ссылку. Выдели её и скопируй вручную.');
+    }
+  }
+
+  function openApp(app) {
+    if (!subscriptionUrl) {
+      alert('Ссылка подписки пока недоступна.');
+      return;
+    }
+
+    // Схемы открытия приложений добавим после проверки их официальной поддержки.
+    copySubscription();
+    alert('Ссылка скопирована. Открой ' + (app === 'incy' ? 'INCY' : 'Happ') +
+      ' и добавь её в приложении.');
+  }
+
+  async function start() {
+    try {
+      await authenticate();
+      await loadPortal();
+    } catch (error) {
+      console.error('Portal error:',error);
+      showError(error.message || 'Не удалось открыть личный кабинет.');
+    }
+  }
+
+  start();
+</script>
+</body>
+</html>
