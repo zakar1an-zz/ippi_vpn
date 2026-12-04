@@ -51,6 +51,69 @@ const plans = {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function dbHeaders(key, extra = {}) {
+  return {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
+    ...extra
+  };
+}
+
+async function getYooPayment(id, auth) {
+  const response = await fetch(
+    `https://api.yookassa.ru/v3/payments/${encodeURIComponent(id)}`,
+    {
+      headers: {
+        Authorization: auth
+      }
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    console.error("YooKassa lookup error:", data);
+    throw new Error("Could not retrieve YooKassa payment");
+  }
+
+  return data;
+}
+
+async function markPaymentCancelled(base, headers, payment) {
+  const paymentUpdate = await fetch(
+    `${base}/rest/v1/payments?id=eq.${payment.id}&status=eq.pending`,
+    {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({
+        status: "failed"
+      })
+    }
+  );
+
+  if (!paymentUpdate.ok) {
+    throw new Error("Could not update cancelled payment");
+  }
+
+  if (payment.subscription_id) {
+    const subscriptionUpdate = await fetch(
+      `${base}/rest/v1/subscriptions?id=eq.${payment.subscription_id}&status=eq.pending`,
+      {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          status: "cancelled"
+        })
+      }
+    );
+
+    if (!subscriptionUpdate.ok) {
+      throw new Error("Could not cancel pending subscription");
+    }
+  }
+}
+
 module.exports = async (req, res) => {
   if (req.method !== "POST") {
     return res.status(405).json({
@@ -107,12 +170,7 @@ module.exports = async (req, res) => {
     }
 
     const base = url.replace(/\/+$/, "");
-
-    const dbHeaders = {
-      apikey: dbKey,
-      Authorization: `Bearer ${dbKey}`,
-      "Content-Type": "application/json"
-    };
+    const dbHeadersValue = dbHeaders(dbKey);
 
     const yooAuth =
       "Basic " +
@@ -125,7 +183,7 @@ module.exports = async (req, res) => {
         String(telegramUser.id)
       )}&select=id&limit=1`,
       {
-        headers: dbHeaders
+        headers: dbHeadersValue
       }
     );
 
@@ -149,7 +207,7 @@ module.exports = async (req, res) => {
       `${base}/rest/v1/rpc/create_payment_order`,
       {
         method: "POST",
-        headers: dbHeaders,
+        headers: dbHeadersValue,
         body: JSON.stringify({
           p_user_id: userId,
           p_plan_code: planCode,
@@ -179,7 +237,7 @@ module.exports = async (req, res) => {
     const paymentResponse = await fetch(
       `${base}/rest/v1/payments?id=eq.${paymentId}&select=id,user_id,amount,status,external_payment_id,confirmation_url,subscription_id&limit=1`,
       {
-        headers: dbHeaders
+        headers: dbHeadersValue
       }
     );
 
@@ -204,52 +262,54 @@ module.exports = async (req, res) => {
 
     if (payment.status === "paid") {
       return res.status(409).json({
+        code: "PAYMENT_ALREADY_SUCCEEDED",
         error: "Этот платёж уже оплачен."
       });
     }
 
-    // 4. Если ссылка уже сохранена — возвращаем её
-
-    if (
-      payment.external_payment_id &&
-      payment.confirmation_url
-    ) {
-      return res.status(200).json({
-        success: true,
-        subscriptionId,
-        paymentId,
-        amount: plan.price,
-        currency: "RUB",
-        confirmationUrl: payment.confirmation_url,
-        existing: true
+    if (payment.status !== "pending") {
+      return res.status(409).json({
+        code: "PAYMENT_NOT_PENDING",
+        error: "Этот платёж больше нельзя использовать. Начни новую попытку."
       });
     }
 
     let yooPayment;
 
-    // 5. Если YooKassa уже создала платёж,
-    // но ссылка не успела сохраниться — получаем его
+    // 4. Проверяем существующий платёж в YooKassa
 
     if (payment.external_payment_id) {
-      const existingResponse = await fetch(
-        `https://api.yookassa.ru/v3/payments/${encodeURIComponent(
-          payment.external_payment_id
-        )}`,
-        {
-          headers: {
-            Authorization: yooAuth
-          }
-        }
+      yooPayment = await getYooPayment(
+        payment.external_payment_id,
+        yooAuth
       );
 
-      yooPayment = await existingResponse.json();
-
-      if (!existingResponse.ok) {
-        console.error("YooKassa lookup error:", yooPayment);
-        throw new Error("Could not retrieve existing YooKassa payment");
+      if (yooPayment.status === "succeeded") {
+        return res.status(409).json({
+          code: "PAYMENT_ALREADY_SUCCEEDED",
+          error: "Платёж уже прошёл. Обнови данные подписки."
+        });
       }
+
+      if (yooPayment.status === "canceled") {
+        await markPaymentCancelled(
+          base,
+          dbHeadersValue,
+          payment
+        );
+
+        return res.status(409).json({
+          code: "PAYMENT_CANCELED",
+          error: "Предыдущий платёж отменён. Нажми «Перейти к оплате» ещё раз, чтобы создать новый."
+        });
+      }
+
+      if (yooPayment.status !== "pending") {
+        throw new Error("Unexpected YooKassa payment status");
+      }
+
     } else {
-      // 6. Создаём платёж с постоянным ключом идемпотентности
+      // 5. Создаём платёж с постоянным ключом идемпотентности
 
       const yooResponse = await fetch(
         "https://api.yookassa.ru/v3/payments",
@@ -288,23 +348,28 @@ module.exports = async (req, res) => {
       }
     }
 
-    // 7. Проверяем ответ YooKassa
+    // 6. Проверяем ответ YooKassa
+
+    if (yooPayment.status !== "pending") {
+      throw new Error("YooKassa payment is not pending");
+    }
 
     const confirmationUrl =
-      yooPayment.confirmation?.confirmation_url;
+      yooPayment.confirmation?.confirmation_url ||
+      payment.confirmation_url;
 
     if (!yooPayment.id || !confirmationUrl) {
       throw new Error("YooKassa did not return payment URL");
     }
 
-    // 8. Сохраняем ID и ссылку оплаты в Supabase
+    // 7. Сохраняем ID и ссылку оплаты в Supabase
 
     const updateResponse = await fetch(
       `${base}/rest/v1/payments?id=eq.${paymentId}`,
       {
         method: "PATCH",
         headers: {
-          ...dbHeaders,
+          ...dbHeadersValue,
           Prefer: "return=representation"
         },
         body: JSON.stringify({
@@ -333,14 +398,11 @@ module.exports = async (req, res) => {
       amount: plan.price,
       currency: "RUB",
       confirmationUrl,
-      existing: false
+      existing: Boolean(payment.external_payment_id)
     });
 
   } catch (error) {
     console.error("Create order error:", error.message);
-
-    // Заказ и платёж НЕ удаляем.
-    // Повторный запрос с тем же requestKey безопасно продолжит операцию.
 
     return res.status(500).json({
       error: "Не удалось создать платёж. Попробуйте ещё раз."
