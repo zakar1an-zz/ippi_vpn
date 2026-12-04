@@ -2,13 +2,16 @@
 const crypto = require("crypto");
 
 const COOKIE_NAME = "ippi_portal_session";
+const DAY_MS = 86400000;
 
 function verifySession(req, secret) {
   const cookieHeader = req.headers.cookie || "";
+
   const cookies = Object.fromEntries(
     cookieHeader.split(";").map(item => {
       const index = item.indexOf("=");
       if (index < 0) return ["", ""];
+
       return [
         item.slice(0, index).trim(),
         item.slice(index + 1).trim()
@@ -100,16 +103,52 @@ module.exports = async (req, res) => {
     }
 
     const subResponse = await fetch(
-      `${base}/rest/v1/subscriptions?user_id=eq.${userId}&select=plan_code,status,starts_at,expires_at,h1_subscription_url,created_at&order=created_at.desc&limit=1`,
+      `${base}/rest/v1/subscriptions?user_id=eq.${userId}&select=plan_code,status,starts_at,expires_at,h1_subscription_url,created_at&order=created_at.desc&limit=50`,
       { headers }
     );
 
     if (!subResponse.ok) {
-      throw new Error("Could not load subscription");
+      throw new Error("Could not load subscriptions");
     }
 
     const subscriptions = await subResponse.json();
-    const subscription = subscriptions[0] || null;
+
+    const now = Date.now();
+
+    // Сначала ищем действующую подтверждённую подписку.
+    const activeSubscriptions = subscriptions.filter(sub => {
+      if (sub.status !== "active" || !sub.expires_at) {
+        return false;
+      }
+
+      const expiry = new Date(sub.expires_at).getTime();
+
+      if (!Number.isFinite(expiry) || expiry <= now) {
+        return false;
+      }
+
+      if (sub.starts_at) {
+        const start = new Date(sub.starts_at).getTime();
+
+        if (Number.isFinite(start) && start > now) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    let subscription = activeSubscriptions[0] || null;
+
+    // Если активной нет, показываем последнюю завершённую
+    // или подтверждённую запись с датой окончания.
+    if (!subscription) {
+      subscription = subscriptions.find(sub =>
+        sub.status === "active" &&
+        sub.expires_at &&
+        Number.isFinite(new Date(sub.expires_at).getTime())
+      ) || null;
+    }
 
     const paymentResponse = await fetch(
       `${base}/rest/v1/payments?user_id=eq.${userId}&select=id,amount,currency,status,created_at&order=created_at.desc&limit=10`,
@@ -128,22 +167,24 @@ module.exports = async (req, res) => {
       daysRemaining = Math.max(
         0,
         Math.ceil(
-          (new Date(subscription.expires_at).getTime() - Date.now()) /
-          86400000
+          (new Date(subscription.expires_at).getTime() - now) /
+          DAY_MS
         )
       );
     }
 
     return res.status(200).json({
       user: users[0],
+
       subscription: subscription ? {
         plan: subscription.plan_code,
-        status: subscription.status,
+        status: daysRemaining > 0 ? "active" : "expired",
         startsAt: subscription.starts_at,
         expiresAt: subscription.expires_at,
         daysRemaining,
         subscriptionUrl: subscription.h1_subscription_url || null
       } : null,
+
       payments
     });
 
