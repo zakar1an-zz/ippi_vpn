@@ -1115,9 +1115,30 @@
 
       const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.error || 'Не удалось загрузить аккаунт');
-      }
+     if (!response.ok) {
+  if (data.code === 'PAYMENT_CANCELED') {
+    clearPendingPayment(planCode);
+
+    showMessage(
+      'Предыдущий платёж отменён. Нажми «Перейти к оплате» ещё раз.'
+    );
+
+    return;
+  }
+
+  if (data.code === 'PAYMENT_ALREADY_SUCCEEDED') {
+    clearPendingPayment(planCode);
+    await loadAccount();
+
+    showMessage(
+      'Платёж уже прошёл. Обновили данные аккаунта.'
+    );
+
+    return;
+  }
+
+  throw new Error(data.error || 'Ошибка создания платежа');
+}
 
       const user = data.user || {};
       const firstName = user.first_name || '';
