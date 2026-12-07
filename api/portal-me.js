@@ -87,6 +87,7 @@ module.exports = async (req, res) => {
       Authorization: `Bearer ${key}`
     };
 
+    // Загружаем пользователя.
     const userResponse = await fetch(
       `${base}/rest/v1/users?id=eq.${userId}&select=id,username,first_name&limit=1`,
       { headers }
@@ -102,8 +103,9 @@ module.exports = async (req, res) => {
       return res.status(404).json({ error: "User not found" });
     }
 
+    // Загружаем подписки пользователя.
     const subResponse = await fetch(
-      `${base}/rest/v1/subscriptions?user_id=eq.${userId}&select=plan_code,status,starts_at,expires_at,h1_subscription_url,created_at&order=created_at.desc&limit=50`,
+      `${base}/rest/v1/subscriptions?user_id=eq.${userId}&select=plan_code,status,starts_at,expires_at,h1_subscription_url,created_at,h1_client_name,h1_uuid&order=created_at.desc&limit=50`,
       { headers }
     );
 
@@ -115,7 +117,7 @@ module.exports = async (req, res) => {
 
     const now = Date.now();
 
-    // Ищем действующие подписки.
+    // Ищем подписку, которая действует прямо сейчас.
     const activeSubscriptions = subscriptions.filter(sub => {
       if (sub.status !== "active" || !sub.expires_at) {
         return false;
@@ -138,30 +140,11 @@ module.exports = async (req, res) => {
       return true;
     });
 
-    // В первую очередь выбираем действующую запись,
-    // в которой уже сохранена персональная ссылка H1.
-    let subscription =
-      activeSubscriptions.find(sub =>
-        typeof sub.h1_subscription_url === "string" &&
-        sub.h1_subscription_url.trim() !== ""
-      ) ||
-      activeSubscriptions[0] ||
-      null;
+    // Даты и тариф берём из текущей подписки.
+    let subscription = activeSubscriptions[0] || null;
 
     // Если действующей подписки нет, ищем последнюю
-    // активную запись с персональной ссылкой.
-    if (!subscription) {
-      subscription = subscriptions.find(sub =>
-        sub.status === "active" &&
-        typeof sub.h1_subscription_url === "string" &&
-        sub.h1_subscription_url.trim() !== "" &&
-        sub.expires_at &&
-        Number.isFinite(new Date(sub.expires_at).getTime())
-      ) || null;
-    }
-
-    // Если ссылка не найдена, оставляем последнюю
-    // подтверждённую запись с датой окончания.
+    // активную запись с корректной датой окончания.
     if (!subscription) {
       subscription = subscriptions.find(sub =>
         sub.status === "active" &&
@@ -170,6 +153,24 @@ module.exports = async (req, res) => {
       ) || null;
     }
 
+    // Отдельно ищем персональную ссылку H1.
+    // Она может находиться в следующей записи подписки.
+    const subscriptionWithLink = subscriptions.find(sub =>
+      sub.status === "active" &&
+      typeof sub.h1_subscription_url === "string" &&
+      sub.h1_subscription_url.trim() !== "" &&
+      sub.expires_at &&
+      Number.isFinite(new Date(sub.expires_at).getTime())
+    ) || null;
+
+    // Сначала используем ссылку текущей записи.
+    // Если её нет, берём ссылку из другой записи пользователя.
+    const subscriptionUrl =
+      subscription?.h1_subscription_url ||
+      subscriptionWithLink?.h1_subscription_url ||
+      null;
+
+    // Загружаем историю платежей.
     const paymentResponse = await fetch(
       `${base}/rest/v1/payments?user_id=eq.${userId}&select=id,amount,currency,status,created_at&order=created_at.desc&limit=10`,
       { headers }
@@ -202,7 +203,7 @@ module.exports = async (req, res) => {
         startsAt: subscription.starts_at,
         expiresAt: subscription.expires_at,
         daysRemaining,
-        subscriptionUrl: subscription.h1_subscription_url || null
+        subscriptionUrl
       } : null,
 
       payments
