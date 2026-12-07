@@ -1,4 +1,6 @@
 
+const crypto = require("crypto");
+
 const TELEGRAM_API = "https://api.telegram.org";
 
 const PLANS = {
@@ -15,6 +17,46 @@ function dbHeaders(key, extra = {}) {
     "Content-Type": "application/json",
     ...extra
   };
+}
+
+async function createPortalUrl(base, headers, userId, linkSecret) {
+  if (!linkSecret) {
+    throw new Error("PORTAL_LINK_SECRET is missing");
+  }
+
+  const portalToken = crypto
+    .createHmac("sha256", linkSecret)
+    .update(`ippi-portal-link-v1:${userId}`)
+    .digest("hex");
+
+  const tokenHash = crypto
+    .createHash("sha256")
+    .update(portalToken)
+    .digest("hex");
+
+  const response = await fetch(
+    `${base}/rest/v1/portal_access?on_conflict=user_id`,
+    {
+      method: "POST",
+      headers: {
+        ...headers,
+        Prefer: "resolution=merge-duplicates,return=minimal"
+      },
+      body: JSON.stringify({
+        user_id: userId,
+        token_hash: tokenHash,
+        revoked_at: null
+      })
+    }
+  );
+
+  if (!response.ok) {
+    const details = await response.text();
+    console.error("Portal access save failed:", details);
+    throw new Error("Could not save portal access");
+  }
+
+  return `https://ippivpn.vercel.app/portal.html?token=${portalToken}`;
 }
 
 async function sendTelegram(token, chatId, message) {
@@ -257,6 +299,7 @@ module.exports = async (req, res) => {
     const shopId = process.env.YOOKASSA_SHOP_ID;
     const yooSecret = process.env.YOOKASSA_SECRET_KEY;
     const h1Token = process.env.PANEL_API_TOKEN;
+    const portalLinkSecret = process.env.PORTAL_LINK_SECRET;
 
     if (
       !token ||
@@ -265,6 +308,7 @@ module.exports = async (req, res) => {
       !shopId ||
       !yooSecret ||
       !h1Token ||
+      !portalLinkSecret ||
       !process.env.H1_PANEL_API_URL
     ) {
       throw new Error("Server environment variables missing");
@@ -283,8 +327,6 @@ module.exports = async (req, res) => {
         ignored: true
       });
     }
-
-    // 1. Проверяем платёж напрямую через YooKassa
 
     const yooPayment = await getYooPayment(
       shopId,
@@ -305,8 +347,6 @@ module.exports = async (req, res) => {
     const base = supabaseUrl.replace(/\/+$/, "");
     const headers = dbHeaders(dbKey);
     const metadata = yooPayment.metadata || {};
-
-    // 2. Находим платёж в Supabase
 
     const paymentQuery = new URLSearchParams({
       external_payment_id: `eq.${externalId}`,
@@ -343,8 +383,6 @@ module.exports = async (req, res) => {
       });
     }
 
-    // 3. Сверяем платёжные данные
-
     if (
       String(metadata.payment_id) !== String(payment.id) ||
       String(metadata.subscription_id) !==
@@ -357,8 +395,6 @@ module.exports = async (req, res) => {
     ) {
       throw new Error("Payment data mismatch");
     }
-
-    // 4. Проверяем пользователя
 
     const userQuery = new URLSearchParams({
       id: `eq.${payment.user_id}`,
@@ -384,8 +420,6 @@ module.exports = async (req, res) => {
     ) {
       throw new Error("Telegram user mismatch");
     }
-
-    // 5. Проверяем тариф и стоимость
 
     const subQuery = new URLSearchParams({
       id: `eq.${payment.subscription_id}`,
@@ -418,8 +452,6 @@ module.exports = async (req, res) => {
     ) {
       throw new Error("Invalid subscription plan or price");
     }
-
-    // 6. Атомарно фиксируем оплату и срок подписки
 
     const activationResponse = await fetch(
       `${base}/rest/v1/rpc/activate_paid_subscription`,
@@ -457,8 +489,6 @@ module.exports = async (req, res) => {
       throw new Error("Invalid subscription expiry from database");
     }
 
-    // 7. Синхронизируем H1 с самой поздней активной подпиской
-
     const clientName = `tg_${user.telegram_id}`;
 
     let h1Client = await syncH1Client(
@@ -467,8 +497,6 @@ module.exports = async (req, res) => {
       plan,
       h1Token
     );
-
-    // Повторно проверяем срок на случай другой покупки
 
     const latestExpiry = await getLatestActiveExpiry(
       base,
@@ -484,8 +512,6 @@ module.exports = async (req, res) => {
         h1Token
       );
     }
-
-    // 8. Сохраняем данные H1 в записи подписки
 
     const saveH1Response = await fetch(
       `${base}/rest/v1/subscriptions?id=eq.${subscription.id}`,
@@ -513,7 +539,12 @@ module.exports = async (req, res) => {
       throw new Error("H1 client data save was not confirmed");
     }
 
-    // 9. Проверяем статус уведомления
+    const portalUrl = await createPortalUrl(
+      base,
+      headers,
+      user.id,
+      portalLinkSecret
+    );
 
     const notificationQuery = new URLSearchParams({
       id: `eq.${payment.id}`,
@@ -542,8 +573,14 @@ module.exports = async (req, res) => {
         user.telegram_id,
         `Оплата успешно получена!\n\n` +
         `Подписка ippi VPN «${plan.title}» активирована.\n\n` +
-        `Твоя персональная ссылка:\n${h1Client.subscriptionUrl}\n\n` +
-        `Добавь её в Happ или INCY.`
+        `🔑 Твоя персональная VPN-ссылка:\n${h1Client.subscriptionUrl}\n\n` +
+        `Добавь её в Happ или INCY.\n\n` +
+        `━━━━━━━━━━━━━━━━━━\n` +
+        `🌐 ЛИЧНЫЙ КАБИНЕТ ippi VPN\n\n` +
+        `Проверяй статус подписки, оставшиеся дни и продлевай её онлайн — даже без доступа к Telegram.\n\n` +
+        `${portalUrl}\n\n` +
+        `━━━━━━━━━━━━━━━━━━\n` +
+        `💬 Поддержка: @ippi_support`
       );
 
       const notifyResponse = await fetch(
