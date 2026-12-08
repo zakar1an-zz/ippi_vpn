@@ -161,7 +161,8 @@ async function syncH1Client(name, expiryDate, plan, token) {
       {
         name,
         days: plan.days,
-        expires_at: expirySeconds
+        expires_at: expirySeconds,
+        device_limit: 2
       }
     );
 
@@ -191,7 +192,8 @@ async function syncH1Client(name, expiryDate, plan, token) {
     "PATCH",
     token,
     {
-      expires_at: expirySeconds
+      expires_at: expirySeconds,
+      device_limit: 2
     }
   );
 
