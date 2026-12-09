@@ -74,9 +74,9 @@ module.exports = async (req, res) => {
 
     const base = url.replace(/\/+$/, "");
 
-    // Загружаем пользователя
+    // Загружаем пользователя вместе с VPN-ссылкой
     const userResponse = await fetch(
-      `${base}/rest/v1/users?telegram_id=eq.${telegramUser.id}&select=id,telegram_id,username,first_name&limit=1`,
+      `${base}/rest/v1/users?telegram_id=eq.${telegramUser.id}&select=id,telegram_id,username,first_name,h1_subscription_url&limit=1`,
       { headers }
     );
 
@@ -107,7 +107,6 @@ module.exports = async (req, res) => {
     const subscriptions = await subResponse.json();
 
     // Загружаем историю платежей
-    // id нужен Mini App для очистки завершённых попыток оплаты
     const paymentResponse = await fetch(
       `${base}/rest/v1/payments?user_id=eq.${user.id}&select=id,amount,currency,status,created_at&order=created_at.desc&limit=10`,
       { headers }
@@ -162,8 +161,16 @@ module.exports = async (req, res) => {
       `https://t.me/${botData.result.username}?start=ref_${telegramUser.id}`;
 
     return res.status(200).json({
-      user,
+      user: {
+        id: user.id,
+        telegram_id: user.telegram_id,
+        username: user.username,
+        first_name: user.first_name
+      },
       subscription: subscriptions[0] || null,
+      vpn: {
+        subscriptionUrl: user.h1_subscription_url || null
+      },
       payments,
       referral: {
         link: referralLink,
