@@ -57,6 +57,86 @@ async function checkResponse(response, step) {
   return response.json();
 }
 
+// Находит текущую подписку и объединяет следующие
+// оплаченные периоды, если между ними нет разрыва.
+function getSubscriptionChain(subscriptions, now) {
+  const validSubscriptions = subscriptions
+    .filter(sub => {
+      if (sub.status !== "active" || !sub.expires_at) {
+        return false;
+      }
+
+      const expiry = new Date(sub.expires_at).getTime();
+
+      if (!Number.isFinite(expiry) || expiry <= now) {
+        return false;
+      }
+
+      if (sub.starts_at) {
+        const start = new Date(sub.starts_at).getTime();
+        if (!Number.isFinite(start)) return false;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      const startA = new Date(a.starts_at || a.created_at).getTime();
+      const startB = new Date(b.starts_at || b.created_at).getTime();
+      return startA - startB;
+    });
+
+  const current = validSubscriptions.find(sub => {
+    const start = sub.starts_at
+      ? new Date(sub.starts_at).getTime()
+      : 0;
+
+    const expiry = new Date(sub.expires_at).getTime();
+
+    return start <= now && expiry > now;
+  }) || null;
+
+  if (!current) {
+    return {
+      current: null,
+      end: null,
+      chain: []
+    };
+  }
+
+  let chainEnd = new Date(current.expires_at).getTime();
+  const chain = [current];
+  const included = new Set([current]);
+
+  let changed = true;
+
+  while (changed) {
+    changed = false;
+
+    for (const sub of validSubscriptions) {
+      if (included.has(sub)) continue;
+
+      const start = sub.starts_at
+        ? new Date(sub.starts_at).getTime()
+        : 0;
+
+      const expiry = new Date(sub.expires_at).getTime();
+
+      if (start <= chainEnd + 60000 && expiry > chainEnd) {
+        chainEnd = expiry;
+        chain.push(sub);
+        included.add(sub);
+        changed = true;
+      }
+    }
+  }
+
+  return {
+    current,
+    end: chainEnd,
+    chain
+  };
+}
+
 module.exports = async (req, res) => {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
@@ -94,16 +174,13 @@ module.exports = async (req, res) => {
 
     const base = url.replace(/\/+$/, "");
 
-    // Загружаем пользователя
+    // Загружаем пользователя.
     const userResponse = await fetch(
       `${base}/rest/v1/users?telegram_id=eq.${telegramUser.id}&select=id,telegram_id,username,first_name&limit=1`,
       { headers }
     );
 
-    const users = await checkResponse(
-      userResponse,
-      "Load user"
-    );
+    const users = await checkResponse(userResponse, "Load user");
 
     if (!users.length) {
       return res.status(404).json({
@@ -113,7 +190,7 @@ module.exports = async (req, res) => {
 
     const user = users[0];
 
-    // Загружаем подписки вместе с VPN-ссылкой
+    // Загружаем подписки вместе с VPN-ссылкой.
     const subResponse = await fetch(
       `${base}/rest/v1/subscriptions?user_id=eq.${user.id}&select=plan_code,status,starts_at,expires_at,created_at,h1_subscription_url&order=created_at.desc&limit=50`,
       { headers }
@@ -126,45 +203,41 @@ module.exports = async (req, res) => {
 
     const now = Date.now();
 
-    // Ищем действующую подписку
-    const activeSubscription = subscriptions.find(sub => {
-      if (sub.status !== "active" || !sub.expires_at) {
-        return false;
-      }
+    // Объединяем текущий и следующие оплаченные периоды.
+    const subscriptionChain = getSubscriptionChain(
+      subscriptions,
+      now
+    );
 
-      const expiry = new Date(sub.expires_at).getTime();
+    let latestSubscription = null;
+    let subscriptionUrl = null;
 
-      if (!Number.isFinite(expiry) || expiry <= now) {
-        return false;
-      }
+    if (subscriptionChain.current) {
+      latestSubscription = {
+        ...subscriptionChain.current,
+        expires_at: new Date(subscriptionChain.end).toISOString()
+      };
 
-      if (sub.starts_at) {
-        const start = new Date(sub.starts_at).getTime();
+      // Ищем VPN-ссылку в текущей цепочке.
+      subscriptionUrl =
+        subscriptionChain.chain.find(sub =>
+          typeof sub.h1_subscription_url === "string" &&
+          sub.h1_subscription_url.trim() !== ""
+        )?.h1_subscription_url || null;
+    } else {
+      latestSubscription = subscriptions[0] || null;
 
-        if (Number.isFinite(start) && start > now) {
-          return false;
-        }
-      }
+      subscriptionUrl =
+        subscriptions.find(sub =>
+          sub.status === "active" &&
+          typeof sub.h1_subscription_url === "string" &&
+          sub.h1_subscription_url.trim() !== "" &&
+          sub.expires_at &&
+          new Date(sub.expires_at).getTime() > now
+        )?.h1_subscription_url || null;
+    }
 
-      return true;
-    }) || null;
-
-    const latestSubscription =
-      activeSubscription || subscriptions[0] || null;
-
-    // Ищем VPN-ссылку в подписках
-    const subscriptionUrl =
-      activeSubscription?.h1_subscription_url ||
-      subscriptions.find(sub =>
-        sub.status === "active" &&
-        typeof sub.h1_subscription_url === "string" &&
-        sub.h1_subscription_url.trim() !== "" &&
-        sub.expires_at &&
-        new Date(sub.expires_at).getTime() > now
-      )?.h1_subscription_url ||
-      null;
-
-    // Загружаем историю платежей
+    // Загружаем историю платежей.
     const paymentResponse = await fetch(
       `${base}/rest/v1/payments?user_id=eq.${user.id}&select=id,amount,currency,status,created_at&order=created_at.desc&limit=10`,
       { headers }
@@ -175,7 +248,7 @@ module.exports = async (req, res) => {
       "Load payments"
     );
 
-    // Получаем количество приглашённых
+    // Получаем количество приглашённых.
     const referralResponse = await fetch(
       `${base}/rest/v1/referrals?inviter_id=eq.${user.id}&select=id`,
       {
@@ -198,7 +271,7 @@ module.exports = async (req, res) => {
       ? Number(countMatch[1])
       : referralRows.length;
 
-    // Получаем имя Telegram-бота
+    // Получаем имя Telegram-бота.
     const botResponse = await fetch(
       `https://api.telegram.org/bot${token}/getMe`
     );
