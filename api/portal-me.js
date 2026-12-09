@@ -58,6 +58,86 @@ function verifySession(req, secret) {
   }
 }
 
+// Находит текущую подписку и объединяет следующие
+// оплаченные периоды, если между ними нет разрыва.
+function getSubscriptionChain(subscriptions, now) {
+  const validSubscriptions = subscriptions
+    .filter(sub => {
+      if (sub.status !== "active" || !sub.expires_at) {
+        return false;
+      }
+
+      const expiry = new Date(sub.expires_at).getTime();
+
+      if (!Number.isFinite(expiry) || expiry <= now) {
+        return false;
+      }
+
+      if (sub.starts_at) {
+        const start = new Date(sub.starts_at).getTime();
+        if (!Number.isFinite(start)) return false;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      const startA = new Date(a.starts_at || a.created_at).getTime();
+      const startB = new Date(b.starts_at || b.created_at).getTime();
+      return startA - startB;
+    });
+
+  const current = validSubscriptions.find(sub => {
+    const start = sub.starts_at
+      ? new Date(sub.starts_at).getTime()
+      : 0;
+
+    const expiry = new Date(sub.expires_at).getTime();
+
+    return start <= now && expiry > now;
+  }) || null;
+
+  if (!current) {
+    return {
+      current: null,
+      end: null,
+      chain: []
+    };
+  }
+
+  let chainEnd = new Date(current.expires_at).getTime();
+  const chain = [current];
+  const included = new Set([current]);
+
+  let changed = true;
+
+  while (changed) {
+    changed = false;
+
+    for (const sub of validSubscriptions) {
+      if (included.has(sub)) continue;
+
+      const start = sub.starts_at
+        ? new Date(sub.starts_at).getTime()
+        : 0;
+
+      const expiry = new Date(sub.expires_at).getTime();
+
+      if (start <= chainEnd + 60000 && expiry > chainEnd) {
+        chainEnd = expiry;
+        chain.push(sub);
+        included.add(sub);
+        changed = true;
+      }
+    }
+  }
+
+  return {
+    current,
+    end: chainEnd,
+    chain
+  };
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
 
@@ -94,6 +174,8 @@ module.exports = async (req, res) => {
     );
 
     if (!userResponse.ok) {
+      const details = await userResponse.text();
+      console.error("Portal user load failed:", details.slice(0, 1000));
       throw new Error("Could not load user");
     }
 
@@ -110,6 +192,8 @@ module.exports = async (req, res) => {
     );
 
     if (!subResponse.ok) {
+      const details = await subResponse.text();
+      console.error("Portal subscriptions load failed:", details.slice(0, 1000));
       throw new Error("Could not load subscriptions");
     }
 
@@ -117,58 +201,44 @@ module.exports = async (req, res) => {
 
     const now = Date.now();
 
-    // Ищем подписку, которая действует прямо сейчас.
-    const activeSubscriptions = subscriptions.filter(sub => {
-      if (sub.status !== "active" || !sub.expires_at) {
-        return false;
-      }
+    // Объединяем текущий и следующие оплаченные периоды.
+    const subscriptionChain = getSubscriptionChain(
+      subscriptions,
+      now
+    );
 
-      const expiry = new Date(sub.expires_at).getTime();
+    let subscription = null;
+    let subscriptionUrl = null;
 
-      if (!Number.isFinite(expiry) || expiry <= now) {
-        return false;
-      }
+    if (subscriptionChain.current) {
+      subscription = {
+        ...subscriptionChain.current,
+        expires_at: new Date(subscriptionChain.end).toISOString()
+      };
 
-      if (sub.starts_at) {
-        const start = new Date(sub.starts_at).getTime();
-
-        if (Number.isFinite(start) && start > now) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-
-    // Даты и тариф берём из текущей подписки.
-    let subscription = activeSubscriptions[0] || null;
-
-    // Если действующей подписки нет, ищем последнюю
-    // активную запись с корректной датой окончания.
-    if (!subscription) {
+      // VPN-ссылка из текущей цепочки.
+      subscriptionUrl =
+        subscriptionChain.chain.find(sub =>
+          typeof sub.h1_subscription_url === "string" &&
+          sub.h1_subscription_url.trim() !== ""
+        )?.h1_subscription_url || null;
+    } else {
+      // Запасной вариант, если сейчас нет действующей подписки.
       subscription = subscriptions.find(sub =>
         sub.status === "active" &&
         sub.expires_at &&
         Number.isFinite(new Date(sub.expires_at).getTime())
       ) || null;
+
+      subscriptionUrl =
+        subscriptions.find(sub =>
+          sub.status === "active" &&
+          typeof sub.h1_subscription_url === "string" &&
+          sub.h1_subscription_url.trim() !== "" &&
+          sub.expires_at &&
+          Number.isFinite(new Date(sub.expires_at).getTime())
+        )?.h1_subscription_url || null;
     }
-
-    // Отдельно ищем персональную ссылку H1.
-    // Она может находиться в следующей записи подписки.
-    const subscriptionWithLink = subscriptions.find(sub =>
-      sub.status === "active" &&
-      typeof sub.h1_subscription_url === "string" &&
-      sub.h1_subscription_url.trim() !== "" &&
-      sub.expires_at &&
-      Number.isFinite(new Date(sub.expires_at).getTime())
-    ) || null;
-
-    // Сначала используем ссылку текущей записи.
-    // Если её нет, берём ссылку из другой записи пользователя.
-    const subscriptionUrl =
-      subscription?.h1_subscription_url ||
-      subscriptionWithLink?.h1_subscription_url ||
-      null;
 
     // Загружаем историю платежей.
     const paymentResponse = await fetch(
@@ -177,6 +247,8 @@ module.exports = async (req, res) => {
     );
 
     if (!paymentResponse.ok) {
+      const details = await paymentResponse.text();
+      console.error("Portal payments load failed:", details.slice(0, 1000));
       throw new Error("Could not load payments");
     }
 
@@ -185,13 +257,14 @@ module.exports = async (req, res) => {
     let daysRemaining = 0;
 
     if (subscription?.expires_at) {
-      daysRemaining = Math.max(
-        0,
-        Math.ceil(
-          (new Date(subscription.expires_at).getTime() - now) /
-          DAY_MS
-        )
-      );
+      const expiry = new Date(subscription.expires_at).getTime();
+
+      if (Number.isFinite(expiry)) {
+        daysRemaining = Math.max(
+          0,
+          Math.ceil((expiry - now) / DAY_MS)
+        );
+      }
     }
 
     return res.status(200).json({
