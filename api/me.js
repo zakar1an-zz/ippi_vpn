@@ -44,11 +44,13 @@ function verifyTelegram(initData, token) {
 async function checkResponse(response, step) {
   if (!response.ok) {
     const details = await response.text();
+
     console.error(
       `[api/me] ${step} failed:`,
       response.status,
       details.slice(0, 1500)
     );
+
     throw new Error(`${step} failed (${response.status})`);
   }
 
@@ -72,13 +74,17 @@ module.exports = async (req, res) => {
     const initData = req.body?.initData;
 
     if (typeof initData !== "string" || !initData) {
-      return res.status(401).json({ error: "Missing Telegram data" });
+      return res.status(401).json({
+        error: "Missing Telegram data"
+      });
     }
 
     const telegramUser = verifyTelegram(initData, token);
 
     if (!telegramUser?.id) {
-      return res.status(401).json({ error: "Invalid Telegram data" });
+      return res.status(401).json({
+        error: "Invalid Telegram data"
+      });
     }
 
     const headers = {
@@ -88,13 +94,16 @@ module.exports = async (req, res) => {
 
     const base = url.replace(/\/+$/, "");
 
-    // Пользователь и VPN-ссылка
+    // Загружаем пользователя
     const userResponse = await fetch(
-      `${base}/rest/v1/users?telegram_id=eq.${telegramUser.id}&select=id,telegram_id,username,first_name,h1_subscription_url&limit=1`,
+      `${base}/rest/v1/users?telegram_id=eq.${telegramUser.id}&select=id,telegram_id,username,first_name&limit=1`,
       { headers }
     );
 
-    const users = await checkResponse(userResponse, "Load user");
+    const users = await checkResponse(
+      userResponse,
+      "Load user"
+    );
 
     if (!users.length) {
       return res.status(404).json({
@@ -104,9 +113,9 @@ module.exports = async (req, res) => {
 
     const user = users[0];
 
-    // Подписка
+    // Загружаем подписки вместе с VPN-ссылкой
     const subResponse = await fetch(
-      `${base}/rest/v1/subscriptions?user_id=eq.${user.id}&select=plan_code,status,starts_at,expires_at,created_at&order=created_at.desc&limit=1`,
+      `${base}/rest/v1/subscriptions?user_id=eq.${user.id}&select=plan_code,status,starts_at,expires_at,created_at,h1_subscription_url&order=created_at.desc&limit=50`,
       { headers }
     );
 
@@ -115,7 +124,47 @@ module.exports = async (req, res) => {
       "Load subscription"
     );
 
-    // Платежи
+    const now = Date.now();
+
+    // Ищем действующую подписку
+    const activeSubscription = subscriptions.find(sub => {
+      if (sub.status !== "active" || !sub.expires_at) {
+        return false;
+      }
+
+      const expiry = new Date(sub.expires_at).getTime();
+
+      if (!Number.isFinite(expiry) || expiry <= now) {
+        return false;
+      }
+
+      if (sub.starts_at) {
+        const start = new Date(sub.starts_at).getTime();
+
+        if (Number.isFinite(start) && start > now) {
+          return false;
+        }
+      }
+
+      return true;
+    }) || null;
+
+    const latestSubscription =
+      activeSubscription || subscriptions[0] || null;
+
+    // Ищем VPN-ссылку в подписках
+    const subscriptionUrl =
+      activeSubscription?.h1_subscription_url ||
+      subscriptions.find(sub =>
+        sub.status === "active" &&
+        typeof sub.h1_subscription_url === "string" &&
+        sub.h1_subscription_url.trim() !== "" &&
+        sub.expires_at &&
+        new Date(sub.expires_at).getTime() > now
+      )?.h1_subscription_url ||
+      null;
+
+    // Загружаем историю платежей
     const paymentResponse = await fetch(
       `${base}/rest/v1/payments?user_id=eq.${user.id}&select=id,amount,currency,status,created_at&order=created_at.desc&limit=10`,
       { headers }
@@ -126,7 +175,7 @@ module.exports = async (req, res) => {
       "Load payments"
     );
 
-    // Рефералы
+    // Получаем количество приглашённых
     const referralResponse = await fetch(
       `${base}/rest/v1/referrals?inviter_id=eq.${user.id}&select=id`,
       {
@@ -149,7 +198,7 @@ module.exports = async (req, res) => {
       ? Number(countMatch[1])
       : referralRows.length;
 
-    // Имя Telegram-бота
+    // Получаем имя Telegram-бота
     const botResponse = await fetch(
       `https://api.telegram.org/bot${token}/getMe`
     );
@@ -173,11 +222,15 @@ module.exports = async (req, res) => {
         username: user.username,
         first_name: user.first_name
       },
-      subscription: subscriptions[0] || null,
+
+      subscription: latestSubscription,
+
       vpn: {
-        subscriptionUrl: user.h1_subscription_url || null
+        subscriptionUrl
       },
+
       payments,
+
       referral: {
         link: referralLink,
         count: referralCount,
