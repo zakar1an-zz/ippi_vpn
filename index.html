@@ -616,16 +616,25 @@
     }
   }
 
-  function openVpnApp(app) {
-    if (!vpnSubscriptionUrl) {
-      showMessage('Персональная VPN-ссылка пока недоступна.');
-      return;
-    }
-    const scheme = app === 'happ' ? 'happ://add/' :
-      app === 'incy' ? 'incy://import/' : '';
-    if (!scheme) return;
-    window.location.href = scheme + encodeURIComponent(vpnSubscriptionUrl);
+  
+function openVpnApp(app) {
+  if (!vpnSubscriptionUrl) {
+    showMessage('Персональная VPN-ссылка пока недоступна.');
+    return;
   }
+
+  let deepLink = '';
+
+  if (app === 'happ') {
+    deepLink = 'happ://add/' + vpnSubscriptionUrl;
+  } else if (app === 'incy') {
+    deepLink = 'incy://import/' + vpnSubscriptionUrl;
+  } else {
+    return;
+  }
+
+  window.location.href = deepLink;
+}
 
   async function copyVpnLink() {
     if (!vpnSubscriptionUrl) {
