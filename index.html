@@ -1,190 +1,821 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#050b16" />
+  <title>ippi VPN</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg:#050b16;--panel:#0c1628;--panel2:#111f35;
+      --line:rgba(104,174,255,.13);--muted:#8295b4;
+      --text:#f2f7ff;--blue:#28aaff;--blue2:#0879d9;
+      --green:#42d9a0;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      background:radial-gradient(ellipse at 50% -15%,rgba(0,132,255,.20),transparent 48%),var(--bg);
+      color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      padding:0 16px calc(115px + env(safe-area-inset-bottom));
+    }
+    button{font:inherit;color:inherit;border:0;cursor:pointer}
+    .app{max-width:520px;margin:0 auto;padding-top:calc(env(safe-area-inset-top) + 18px)}
+    .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:25px}
+    .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;letter-spacing:-.8px;color:#f2f7ff}
+    .brand-vpn{color:#f2f7ff}
+    .logo{width:38px;height:38px;border-radius:13px;background:linear-gradient(145deg,#38baff,#0755bb);display:grid;place-items:center;box-shadow:0 5px 25px #168fff55;font-size:19px}
+    .profile{width:38px;height:38px;border-radius:50%;background:#14243c;border:1px solid var(--line);display:grid;place-items:center;color:#8ccaff;font-weight:700}
+    .eyebrow{font-size:12px;color:var(--muted);letter-spacing:1.4px;text-transform:uppercase;margin:0 0 8px}
+    .heading{font-size:28px;font-weight:800;letter-spacing:-1px;margin:0 0 5px}
+    .sub{color:var(--muted);font-size:14px;margin:0 0 20px}
+    .card{background:linear-gradient(145deg,#10233d,#0b1424);border:1px solid rgba(64,160,255,.24);border-radius:23px;padding:20px;box-shadow:0 12px 35px #0006;margin-bottom:14px}
+    .subscription-card{
+      position:relative;overflow:hidden;
+      background:radial-gradient(ellipse at 100% 0%,rgba(40,170,255,.17),transparent 48%),linear-gradient(145deg,#102744,#091526 75%);
+      border:1px solid rgba(55,169,255,.42);
+      box-shadow:0 12px 38px #0007,0 0 24px rgba(20,137,255,.10),inset 0 1px rgba(255,255,255,.035);
+      padding:21px;
+    }
+    .subscription-card:after{
+      content:"";position:absolute;width:190px;height:190px;right:-95px;top:-115px;
+      border-radius:50%;background:rgba(40,170,255,.10);filter:blur(25px);pointer-events:none;
+    }
+    .subscription-top{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .subscription-brand{font-size:14px;font-weight:850;letter-spacing:.7px;color:#eaf6ff}
+    .subscription-status{
+      display:inline-flex;align-items:center;gap:7px;
+      padding:7px 10px;border-radius:20px;
+      color:#75e5b9;background:rgba(39,194,139,.12);
+      border:1px solid rgba(66,217,160,.23);
+      font-size:10px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;
+    }
+    .subscription-status .dot{width:6px;height:6px;flex:0 0 6px;background:var(--green);border-radius:50%;box-shadow:0 0 9px #42d9a0}
+    .subscription-days{position:relative;z-index:1;margin-top:24px;font-size:58px;line-height:1;font-weight:850;letter-spacing:-2.5px;color:#55bdff;text-shadow:0 0 25px rgba(40,170,255,.22)}
+    .subscription-days-label{position:relative;z-index:1;margin-top:8px;color:#a8c9e8;font-size:10px;font-weight:800;letter-spacing:2px}
+    .subscription-progress{position:relative;z-index:1;height:7px;margin-top:22px;border-radius:10px;background:rgba(150,190,230,.14);overflow:hidden}
+    .subscription-progress-fill{height:100%;width:0;border-radius:10px;background:linear-gradient(90deg,#0879d9,#42c5ff);box-shadow:0 0 12px rgba(40,170,255,.5);transition:width .4s ease}
+    .subscription-expiry{position:relative;z-index:1;margin-top:15px;color:#a9bfdc;font-size:12px}
+    .subscription-expiry strong{color:#e6f3ff;font-weight:700}
+    .subscription-message{position:relative;z-index:1;margin-top:16px;color:#a9bfdc;font-size:13px;line-height:1.5}
+    .primary{width:100%;padding:15px 18px;border-radius:15px;background:linear-gradient(100deg,#0879d9,#28b5ff);font-weight:750;color:#fff;box-shadow:0 8px 22px #078bdf35}
+    .primary:disabled{opacity:.6;cursor:wait}
+    .secondary{background:#14243b;border:1px solid var(--line);padding:13px 15px;border-radius:13px;font-weight:650}
+    .section-title{font-size:17px;font-weight:750;margin:24px 0 12px}
+    .nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 10px);width:calc(100% - 32px);max-width:488px;z-index:100;background:rgba(8,19,35,.96);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(104,174,255,.16);border-radius:19px;padding:7px;display:grid;grid-template-columns:repeat(5,1fr);gap:3px;box-shadow:0 10px 35px #0009}
+    .nav button{background:transparent;border-radius:13px;padding:8px 1px;color:#8193ae;font-size:10px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+    .nav button b{font-size:17px;font-weight:500}
+    .nav button.active{background:#102e50;color:#42baff}
+    .page{display:none}.page.active{display:block}
+    .row{display:flex;justify-content:space-between;align-items:center;gap:12px}
+    .list-item{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px;margin-bottom:9px}
+    .list-item strong{font-size:14px}
+    .list-item small{display:block;color:var(--muted);margin-top:5px;font-size:12px}
+    .price-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .price{background:var(--panel);border:1px solid var(--line);border-radius:17px;padding:16px;text-align:left}
+    .price.selected{border-color:var(--blue);background:#102b49;box-shadow:0 0 0 1px var(--blue) inset}
+    .price .months{font-size:13px;color:#b8cbe4}
+    .price .amount{font-size:22px;font-weight:800;margin:8px 0 3px}
+    .price .hint{font-size:11px;color:var(--muted)}
+    .pill{font-size:10px;color:#9bd9ff;background:#12375a;padding:5px 8px;border-radius:20px;white-space:nowrap}
+    .notice{font-size:12px;line-height:1.5;color:var(--muted);margin-top:12px}
+    .empty{padding:24px;text-align:center;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:16px;font-size:13px}
+    .support{display:block;text-decoration:none;text-align:center;margin-top:10px;padding:14px;border:1px solid var(--line);border-radius:14px;color:#8ed2ff;background:#10243c}
+    .ref-stats{background:#0a1b30;border:1px solid var(--line);border-radius:16px;padding:16px;margin:16px 0}
+    .ref-count{font-size:30px;font-weight:800;color:#62c3ff;margin-top:5px}
+    .ref-link{display:block;width:100%;padding:13px;margin-top:12px;border-radius:12px;background:#071426;border:1px solid rgba(104,174,255,.2);color:#9bd9ff;font-size:12px;line-height:1.5;overflow-wrap:anywhere;user-select:text}
+    .ref-buttons{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+    .ref-buttons button{min-width:0;padding:13px 8px;border-radius:13px;font-size:12px;font-weight:700}
+    .ref-share{background:linear-gradient(100deg,#0879d9,#28b5ff)}
+    .ref-copy{background:#14243b;border:1px solid var(--line)}
+    .platform-card{width:100%;display:flex;align-items:center;gap:14px;text-align:left;padding:17px;margin-bottom:10px;border-radius:17px;background:linear-gradient(145deg,#10233d,#0b1424);border:1px solid var(--line)}
+    .platform-icon{width:46px;height:46px;flex:0 0 46px;display:grid;place-items:center;border-radius:14px;background:#12375a;color:#8ed2ff;font-size:22px;font-weight:800}
+    .platform-copy{flex:1;min-width:0}
+    .platform-copy strong{display:block;font-size:15px}
+    .platform-copy small{display:block;margin-top:5px;color:var(--muted);font-size:12px;line-height:1.4}
+    .platform-arrow{color:#70c8ff;font-size:23px}
+    .back-button{background:#14243b;border:1px solid var(--line);color:#9bd9ff;padding:10px 13px;border-radius:12px;margin-bottom:17px;font-size:13px;font-weight:650}
+    .steps{counter-reset:instruction-step;padding:0;margin:16px 0 0;list-style:none}
+    .steps li{position:relative;counter-increment:instruction-step;padding:0 0 18px 43px;color:#dceaff;font-size:13px;line-height:1.55}
+    .steps li::before{content:counter(instruction-step);position:absolute;left:0;top:0;width:29px;height:29px;display:grid;place-items:center;border-radius:10px;color:#a6ddff;background:#12375a;font-size:12px;font-weight:800}
+    .steps li strong{color:#fff}
+    .instruction-note{margin-top:14px;padding:13px;border-radius:13px;background:#0a1b30;border:1px solid var(--line);color:#9bb2d0;font-size:12px;line-height:1.5}
+    .download-placeholder{display:block;width:100%;margin-top:14px;padding:13px;border-radius:13px;text-align:center;background:#14243b;border:1px dashed rgba(104,174,255,.3);color:#9bd9ff;font-size:12px}
+    @media(max-width:360px){.nav button{font-size:9px}.nav button b{font-size:16px}.heading{font-size:25px}.subscription-days{font-size:52px}}
+    @media(min-width:520px){body{padding-top:12px}.app{padding-top:25px}}
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><div class="logo">✦</div><span>ippi <span class="brand-vpn">VPN</span></span></div>
+    <div class="profile" id="avatar">D</div>
+  </header>
 
-const crypto = require("crypto");
+  <main>
+    <section class="page active" id="home">
+      <p class="eyebrow">Личный кабинет</p>
+      <h1 class="heading">Привет<span id="helloName"></span> 👋</h1>
+      <p class="sub">Всё под контролем. Твоя приватность — наш приоритет.</p>
 
-function verifyTelegram(initData, token) {
-  const params = new URLSearchParams(initData);
-  const hash = params.get("hash");
-  const authDate = Number(params.get("auth_date"));
+      <div class="card subscription-card">
+        <div class="subscription-top">
+          <div class="subscription-brand">ippi VPN</div>
+          <div class="subscription-status" id="subscriptionStatus">
+            <i class="dot" style="background:#9292a3"></i>
+            Проверяем
+          </div>
+        </div>
+        <div class="subscription-days" id="subscriptionPlan">—</div>
+        <div class="subscription-days-label" id="subscriptionDaysLabel">ДНЕЙ ОСТАЛОСЬ</div>
+        <div class="subscription-progress" id="subscriptionProgress" style="display:none">
+          <div class="subscription-progress-fill" id="subscriptionProgressFill"></div>
+        </div>
+        <div class="subscription-expiry" id="subscriptionExpiry">Загружаем данные подписки...</div>
+        <div class="subscription-message" id="subscriptionMessage"></div>
+        <button class="primary" style="margin-top:18px" onclick="go('plans')">Выбрать тариф →</button>
+      </div>
 
-  if (!hash || !authDate) return null;
-  if (Math.abs(Date.now() / 1000 - authDate) > 86400) return null;
+      <div class="list-item row" onclick="go('payments')" role="button">
+        <div><strong>История платежей</strong><small>Все покупки и продления</small></div>
+        <span>›</span>
+      </div>
+    </section>
 
-  const entries = [...params.entries()]
-    .filter(([key]) => key !== "hash")
-    .sort(([a], [b]) => a.localeCompare(b));
+    <section class="page" id="plans">
+      <p class="eyebrow">Тарифы ippi</p>
+      <h1 class="heading">Выбери свой план</h1>
+      <p class="sub">Оплата напрямую при покупке подписки.</p>
+      <div class="price-grid">
+        <button class="price" onclick="selectPlan(this,160,'1 месяц')"><span class="months">1 месяц</span><div class="amount">160 ₽</div><div class="hint">Гибкий старт</div></button>
+        <button class="price selected" onclick="selectPlan(this,449,'3 месяца')"><span class="months">3 месяца</span><div class="amount">449 ₽</div><div class="hint">Популярный выбор</div></button>
+        <button class="price" onclick="selectPlan(this,849,'6 месяцев')"><span class="months">6 месяцев</span><div class="amount">849 ₽</div><div class="hint">Выгоднее</div></button>
+        <button class="price" onclick="selectPlan(this,1599,'12 месяцев')"><span class="months">12 месяцев</span><div class="amount">1 599 ₽</div><div class="hint">Максимальная выгода</div></button>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <div class="row">
+          <div><div class="muted" style="font-size:12px">Выбранный тариф</div><strong id="selectedPlan" style="display:block;margin-top:5px">3 месяца</strong></div>
+          <strong id="selectedPrice" style="font-size:23px">449 ₽</strong>
+        </div>
+        <button class="primary" id="payButton" style="margin-top:18px" onclick="demoPay()">Перейти к оплате</button>
+      </div>
+    </section>
 
-  const dataCheckString = entries
-    .map(([key, value]) => `${key}=${value}`)
-    .join("\n");
+    <section class="page" id="payments">
+      <p class="eyebrow">Покупки</p><h1 class="heading">Платежи</h1>
+      <p class="sub">История операций по подписке.</p>
+      <div id="paymentsList" class="empty">Загружаем историю платежей...</div>
+    </section>
 
-  const secretKey = crypto
-    .createHmac("sha256", "WebAppData")
-    .update(token)
-    .digest();
+    <section class="page" id="profile">
+      <p class="eyebrow">Аккаунт</p><h1 class="heading">Профиль</h1>
+      <p class="sub">Настройки аккаунта ippi VPN.</p>
+      <div class="list-item">
+        <strong id="userName">Пользователь Telegram</strong>
+        <small id="userId">Telegram ID будет доступен после запуска внутри Telegram</small>
+      </div>
+      <h2 class="section-title">Реферальная программа</h2>
+      <div class="card">
+        <div class="plan" style="font-size:20px">Приглашай друзей</div>
+        <p class="notice">Поделись своей ссылкой. Когда друг впервые оплатит подписку, ты получишь 5 бесплатных дней.</p>
+        <div class="ref-stats">
+          <div class="muted" style="font-size:12px">Твои приглашённые друзья</div>
+          <div class="ref-count" id="refCount">—</div>
+          <div class="notice" style="margin-top:4px">Учитываются пользователи, которые впервые запустили бота по твоей ссылке.</div>
+        </div>
+        <div class="muted" style="font-size:12px">Твоя персональная ссылка</div>
+        <div class="ref-link" id="refLink">Загружаем ссылку...</div>
+        <div class="ref-buttons">
+          <button class="ref-copy" id="copyRefButton" onclick="copyReferral()">Скопировать</button>
+          <button class="ref-share" id="shareRefButton" onclick="shareReferral()">Поделиться ↗</button>
+        </div>
+        <p class="notice">Награда: 5 бесплатных дней за первую успешную оплату приглашённого друга. Максимум — 15 бонусных дней за календарный месяц.</p>
+        <p class="notice">Бонусные дни пока отображаются как условия программы и будут начисляться после подключения автоматического подтверждения реферальных оплат.</p>
+      </div>
 
-  const calculatedHash = crypto
-    .createHmac("sha256", secretKey)
-    .update(dataCheckString)
-    .digest("hex");
+      <h2 class="section-title">Веб-кабинет</h2>
+      <div class="card">
+        <strong>Твой личный кабинет ippi</strong>
+        <p class="notice">Открывай кабинет в браузере, проверяй подписку и продлевай её даже без Telegram.</p>
+        <div class="ref-link" id="portalLink">Создаём личную ссылку...</div>
+        <div class="ref-buttons">
+          <button class="ref-copy" onclick="copyPortalLink()">Скопировать</button>
+          <button class="ref-share" onclick="openPortal()">Открыть ↗</button>
+        </div>
+      </div>
 
-  const a = Buffer.from(hash, "hex");
-  const b = Buffer.from(calculatedHash, "hex");
+      <h2 class="section-title">Поддержка</h2>
+      <a class="support" href="#" onclick="return supportClick(event)">Написать в поддержку ↗</a>
+    </section>
 
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return null;
+    <section class="page" id="instructions">
+      <p class="eyebrow">Помощь и настройка</p><h1 class="heading">Инструкция</h1>
+      <p class="sub">Выбери устройство, на котором хочешь пользоваться ippi VPN.</p>
+      <button class="platform-card" onclick="openInstruction('ios')">
+        <span class="platform-icon"></span><span class="platform-copy"><strong>iPhone и iPad</strong><small>Установка INCY и подключение к ippi VPN</small></span><span class="platform-arrow">›</span>
+      </button>
+      <button class="platform-card" onclick="openInstruction('android')">
+        <span class="platform-icon">◆</span><span class="platform-copy"><strong>Android</strong><small>Установка INCY и импорт конфигурации</small></span><span class="platform-arrow">›</span>
+      </button>
+      <button class="platform-card" onclick="openInstruction('windows')">
+        <span class="platform-icon">⊞</span><span class="platform-copy"><strong>Windows</strong><small>Установка v2rayN и запуск подключения</small></span><span class="platform-arrow">›</span>
+      </button>
+      <div class="instruction-note">Для подключения понадобится персональная конфигурация ippi VPN. Она появится в личном кабинете после настройки серверов и выдачи доступа.</div>
+    </section>
+
+    <section class="page" id="instruction-ios">
+      <button class="back-button" onclick="backToInstructions()">← Все устройства</button>
+      <p class="eyebrow">Инструкция · iOS</p><h1 class="heading">iPhone и iPad</h1><p class="sub">Подключение через приложение INCY.</p>
+      <div class="card"><div class="row"><strong>Приложение INCY</strong><span class="pill">iOS</span></div><p class="notice">Установи INCY из официального источника, доступного для твоего устройства.</p><div class="download-placeholder">Ссылка на скачивание будет добавлена</div></div>
+      <h2 class="section-title">Как подключиться</h2>
+      <ol class="steps">
+        <li>Открой <strong>App Store</strong> и найди приложение <strong>INCY</strong>. Установи его, если оно доступно в твоём регионе.</li>
+        <li>Открой INCY и разреши добавление VPN-конфигурации, если iPhone покажет системный запрос.</li>
+        <li>Вернись в личный кабинет ippi VPN и получи свою персональную конфигурацию — QR-код или ссылку подписки.</li>
+        <li>В INCY выбери импорт конфигурации. Если используешь QR-код, отсканируй его; если ссылку — вставь её в соответствующее поле.</li>
+        <li>Сохрани добавленный профиль, выбери его в приложении и нажми кнопку подключения.</li>
+        <li>Подтверди системный запрос iOS на создание VPN-подключения. После успешного соединения приложение покажет активный статус.</li>
+      </ol>
+      <div class="instruction-note">Названия пунктов и расположение кнопок могут немного отличаться в зависимости от версии INCY. Не используй чужие конфигурации — подключай только свой профиль ippi VPN.</div>
+    </section>
+
+    <section class="page" id="instruction-android">
+      <button class="back-button" onclick="backToInstructions()">← Все устройства</button>
+      <p class="eyebrow">Инструкция · Android</p><h1 class="heading">Android</h1><p class="sub">Подключение через приложение INCY.</p>
+      <div class="card"><div class="row"><strong>Приложение INCY</strong><span class="pill">Android</span></div><p class="notice">Установи INCY из официального источника, который будет указан здесь.</p><div class="download-placeholder">Ссылка на скачивание будет добавлена</div></div>
+      <h2 class="section-title">Как подключиться</h2>
+      <ol class="steps">
+        <li>Скачай и установи <strong>INCY</strong> из официального источника. Не устанавливай APK-файлы с неизвестных сайтов.</li>
+        <li>Открой INCY и ознакомься с первым запуском приложения.</li>
+        <li>В личном кабинете ippi VPN получи персональную конфигурацию — QR-код или ссылку подписки.</li>
+        <li>В INCY нажми добавление профиля. Выбери сканирование QR-кода либо импорт по ссылке и используй свои данные ippi VPN.</li>
+        <li>Сохрани профиль, выбери его в списке и нажми кнопку подключения.</li>
+        <li>Разреши Android создать VPN-подключение, если появится системный запрос. Дождись статуса подключения в INCY.</li>
+      </ol>
+      <div class="instruction-note">Интерфейс может отличаться в зависимости от версии Android и INCY. Для стабильной работы используй актуальную версию приложения.</div>
+    </section>
+
+    <section class="page" id="instruction-windows">
+      <button class="back-button" onclick="backToInstructions()">← Все устройства</button>
+      <p class="eyebrow">Инструкция · Windows</p><h1 class="heading">Windows</h1><p class="sub">Подключение через клиент v2rayN.</p>
+      <div class="card"><div class="row"><strong>Приложение v2rayN</strong><span class="pill">Windows</span></div><p class="notice">Скачай актуальную версию v2rayN из официального репозитория проекта.</p><div class="download-placeholder">Официальная ссылка будет добавлена</div></div>
+      <h2 class="section-title">Как подключиться</h2>
+      <ol class="steps">
+        <li>Скачай подходящую сборку <strong>v2rayN</strong> для своей версии Windows из официального источника.</li>
+        <li>Распакуй архив в отдельную папку и запусти приложение. Если Windows запросит разрешение, проверь источник файла перед подтверждением.</li>
+        <li>В личном кабинете ippi VPN получи персональную VLESS-конфигурацию или ссылку подписки.</li>
+        <li>В v2rayN импортируй конфигурацию: используй импорт из буфера обмена для скопированной ссылки либо импорт из файла, если тебе выдали файл конфигурации.</li>
+        <li>Проверь, что добавленный сервер появился в списке. Выбери его и включи системный прокси или режим, который будет указан в инструкции ippi VPN.</li>
+        <li>Проверь подключение. Если соединение не устанавливается, скопируй сообщение об ошибке и отправь его в поддержку ippi VPN.</li>
+      </ol>
+      <div class="instruction-note">Конкретные пункты меню v2rayN зависят от версии клиента. Персональные ссылки и конфигурации никому не пересылай: они дают доступ к твоей подписке.</div>
+    </section>
+  </main>
+
+  <nav class="nav">
+    <button class="active" data-page="home" onclick="go('home')"><b>⌂</b>Главная</button>
+    <button data-page="plans" onclick="go('plans')"><b>✦</b>Тарифы</button>
+    <button data-page="payments" onclick="go('payments')"><b>▤</b>Платежи</button>
+    <button data-page="instructions" onclick="go('instructions')"><b>ⓘ</b>Инструкция</button>
+    <button data-page="profile" onclick="go('profile')"><b>☻</b>Профиль</button>
+  </nav>
+</div>
+
+<script>
+  const tg = window.Telegram?.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+
+  const planNames = {
+    '1_month':'1 месяц','3_months':'3 месяца',
+    '6_months':'6 месяцев','12_months':'12 месяцев'
+  };
+  const planCodes = {
+    '1 месяц':'1_month','3 месяца':'3_months',
+    '6 месяцев':'6_months','12 месяцев':'12_months'
+  };
+
+  let plan = {price:449,name:'3 месяца'};
+  let referralLink = '';
+  let portalUrl = '';
+  const PAYMENT_STORAGE_PREFIX = 'ippi_pending_payment_';
+
+  function createRequestKey() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = [...bytes].map(b => b.toString(16).padStart(2,'0'));
+    return [
+      hex.slice(0,4).join(''),hex.slice(4,6).join(''),
+      hex.slice(6,8).join(''),hex.slice(8,10).join(''),
+      hex.slice(10,16).join('')
+    ].join('-');
   }
 
-  try {
-    return JSON.parse(params.get("user") || "null");
-  } catch {
-    return null;
+  function getPendingPayment(planCode) {
+    try {
+      const raw = localStorage.getItem(PAYMENT_STORAGE_PREFIX + planCode);
+      if (!raw) return null;
+      const payment = JSON.parse(raw);
+      if (!payment || typeof payment.requestKey !== 'string') return null;
+      return payment;
+    } catch(error) {
+      console.error('Payment storage read error:',error);
+      return null;
+    }
   }
-}
 
-module.exports = async (req, res) => {
-  if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
+  function savePendingPayment(planCode,payment) {
+    try {
+      localStorage.setItem(PAYMENT_STORAGE_PREFIX + planCode,JSON.stringify(payment));
+    } catch(error) {
+      console.error('Payment storage save error:',error);
+    }
   }
 
-  try {
-    const token = process.env.BOT_TOKEN;
-    const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SECRET_KEY;
-
-    if (!token || !url || !key) {
-      throw new Error("Server environment variables missing");
+  function clearPendingPayment(planCode) {
+    try {
+      localStorage.removeItem(PAYMENT_STORAGE_PREFIX + planCode);
+    } catch(error) {
+      console.error('Payment storage clear error:',error);
     }
+  }
 
-    const initData = req.body?.initData;
+  function cleanupPendingPayments(payments) {
+    if (!Array.isArray(payments)) return;
+    const completedStatuses = ['paid','failed','refunded'];
+    Object.values(planCodes).forEach(planCode => {
+      const pending = getPendingPayment(planCode);
+      if (!pending?.paymentId) return;
+      const matchingPayment = payments.find(item =>
+        String(item.id) === String(pending.paymentId)
+      );
+      if (matchingPayment && completedStatuses.includes(matchingPayment.status)) {
+        clearPendingPayment(planCode);
+      }
+    });
+  }
 
-    if (typeof initData !== "string" || !initData) {
-      return res.status(401).json({ error: "Missing Telegram data" });
-    }
+  function showMessage(message) {
+    if (tg?.showAlert) tg.showAlert(message);
+    else window.alert(message);
+  }
 
-    const telegramUser = verifyTelegram(initData, token);
-
-    if (!telegramUser?.id) {
-      return res.status(401).json({ error: "Invalid Telegram data" });
-    }
-
-    const headers = {
-      apikey: key,
-      Authorization: `Bearer ${key}`
-    };
-
-    const base = url.replace(/\/+$/, "");
-
-    // Загружаем пользователя вместе с VPN-ссылкой
-    const userResponse = await fetch(
-      `${base}/rest/v1/users?telegram_id=eq.${telegramUser.id}&select=id,telegram_id,username,first_name,h1_subscription_url&limit=1`,
-      { headers }
+  function go(id) {
+    document.querySelectorAll('.page').forEach(page =>
+      page.classList.toggle('active',page.id === id)
     );
-
-    if (!userResponse.ok) {
-      throw new Error("Could not load user");
-    }
-
-    const users = await userResponse.json();
-
-    if (!users.length) {
-      return res.status(404).json({
-        error: "User not found. Send /start to the bot."
-      });
-    }
-
-    const user = users[0];
-
-    // Загружаем последнюю подписку
-    const subResponse = await fetch(
-      `${base}/rest/v1/subscriptions?user_id=eq.${user.id}&select=plan_code,status,starts_at,expires_at,created_at&order=created_at.desc&limit=1`,
-      { headers }
+    document.querySelectorAll('.nav button').forEach(button =>
+      button.classList.toggle('active',button.dataset.page === id)
     );
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
 
-    if (!subResponse.ok) {
-      throw new Error("Could not load subscription");
-    }
-
-    const subscriptions = await subResponse.json();
-
-    // Загружаем историю платежей
-    const paymentResponse = await fetch(
-      `${base}/rest/v1/payments?user_id=eq.${user.id}&select=id,amount,currency,status,created_at&order=created_at.desc&limit=10`,
-      { headers }
+  function openInstruction(platform) {
+    const pageId = 'instruction-' + platform;
+    const page = document.getElementById(pageId);
+    if (!page) { showMessage('Инструкция пока недоступна.'); return; }
+    document.querySelectorAll('.page').forEach(item =>
+      item.classList.toggle('active',item.id === pageId)
     );
+    document.querySelectorAll('.nav button').forEach(button =>
+      button.classList.toggle('active',button.dataset.page === 'instructions')
+    );
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
 
-    if (!paymentResponse.ok) {
-      throw new Error("Could not load payments");
+  function backToInstructions() { go('instructions'); }
+
+  function selectPlan(element,price,name) {
+    document.querySelectorAll('.price').forEach(item =>
+      item.classList.remove('selected')
+    );
+    element.classList.add('selected');
+    plan = {price,name};
+    document.getElementById('selectedPlan').textContent = name;
+    document.getElementById('selectedPrice').textContent =
+      price.toLocaleString('ru-RU') + ' ₽';
+  }
+
+  function formatDate(value) {
+    if (!value) return 'Дата не указана';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return 'Дата не указана';
+    return date.toLocaleDateString('ru-RU',{
+      day:'numeric',month:'long',year:'numeric'
+    });
+  }
+
+  function showSubscription(subscription) {
+    const status = document.getElementById('subscriptionStatus');
+    const daysElement = document.getElementById('subscriptionPlan');
+    const daysLabel = document.getElementById('subscriptionDaysLabel');
+    const expiry = document.getElementById('subscriptionExpiry');
+    const message = document.getElementById('subscriptionMessage');
+    const progress = document.getElementById('subscriptionProgress');
+    const progressFill = document.getElementById('subscriptionProgressFill');
+
+    progress.style.display = 'none';
+    progressFill.style.width = '0%';
+    message.textContent = '';
+    daysLabel.textContent = 'ДНЕЙ ОСТАЛОСЬ';
+
+    if (!subscription) {
+      status.innerHTML = '<i class="dot" style="background:#9292a3"></i> Нет подписки';
+      daysElement.textContent = '—';
+      daysLabel.textContent = 'ПОДПИСКА НЕ АКТИВНА';
+      expiry.textContent = 'Выбери тариф, чтобы оформить подписку';
+      message.textContent = 'Оформи подписку, чтобы начать пользоваться ippi VPN.';
+      return;
     }
 
-    const payments = await paymentResponse.json();
+    const expiryTime = subscription.expires_at
+      ? new Date(subscription.expires_at).getTime()
+      : null;
 
-    // Получаем количество приглашённых
-    const referralResponse = await fetch(
-      `${base}/rest/v1/referrals?inviter_id=eq.${user.id}&select=id`,
-      {
-        headers: {
-          ...headers,
-          Prefer: "count=exact"
+    const expiredByDate = expiryTime !== null &&
+      Number.isFinite(expiryTime) && expiryTime <= Date.now();
+
+    const state = expiredByDate ? 'expired' : subscription.status;
+
+    if (state === 'active') {
+      status.innerHTML = '<i class="dot"></i> Активна';
+      daysLabel.textContent = 'ДНЕЙ ОСТАЛОСЬ';
+
+      if (expiryTime && Number.isFinite(expiryTime)) {
+        const remainingMs = expiryTime - Date.now();
+        const remainingDays = Math.max(0,Math.ceil(remainingMs / 86400000));
+        daysElement.textContent = remainingDays.toLocaleString('ru-RU');
+        expiry.innerHTML = 'Действует до <strong>' +
+          formatDate(subscription.expires_at) + '</strong>';
+
+        const startTime = subscription.starts_at
+          ? new Date(subscription.starts_at).getTime()
+          : null;
+
+        if (
+          startTime !== null &&
+          Number.isFinite(startTime) &&
+          expiryTime > startTime
+        ) {
+          const totalDuration = expiryTime - startTime;
+          const elapsed = Math.min(totalDuration,Math.max(0,Date.now() - startTime));
+          const percentRemaining = Math.max(0,Math.min(100,
+            ((totalDuration - elapsed) / totalDuration) * 100
+          ));
+          progress.style.display = 'block';
+          progressFill.style.width = percentRemaining + '%';
         }
+      } else {
+        daysElement.textContent = '—';
+        expiry.textContent = 'Срок действия не указан';
+        message.textContent = 'Не удалось определить дату окончания подписки.';
       }
-    );
-
-    if (!referralResponse.ok) {
-      throw new Error("Could not load referrals");
+      return;
     }
 
-    const referralRows = await referralResponse.json();
-
-    const contentRange = referralResponse.headers.get("content-range");
-    const countMatch = contentRange?.match(/\/(\d+)$/);
-
-    const referralCount = countMatch
-      ? Number(countMatch[1])
-      : referralRows.length;
-
-    // Получаем имя Telegram-бота
-    const botResponse = await fetch(
-      `https://api.telegram.org/bot${token}/getMe`
-    );
-
-    if (!botResponse.ok) {
-      throw new Error("Could not load bot information");
+    if (state === 'pending') {
+      status.innerHTML = '<i class="dot" style="background:#e5a34b"></i> Ожидает оплаты';
+      daysElement.textContent = '—';
+      daysLabel.textContent = 'ОЖИДАЕТ ОПЛАТЫ';
+      expiry.textContent = 'Подписка ещё не активирована';
+      message.textContent = 'Заверши оплату, чтобы активировать подписку.';
+      return;
     }
 
-    const botData = await botResponse.json();
-
-    if (!botData.ok || !botData.result?.username) {
-      throw new Error("Telegram bot username unavailable");
+    if (state === 'expired') {
+      status.innerHTML = '<i class="dot" style="background:#e5a34b"></i> Истекла';
+      daysElement.textContent = '0';
+      daysLabel.textContent = 'ДНЕЙ ОСТАЛОСЬ';
+      expiry.textContent = subscription.expires_at
+        ? 'Истекла ' + formatDate(subscription.expires_at)
+        : 'Срок действия завершён';
+      message.textContent = 'Продли подписку, чтобы снова пользоваться ippi VPN.';
+      return;
     }
 
-    const referralLink =
-      `https://t.me/${botData.result.username}?start=ref_${telegramUser.id}`;
+    status.innerHTML = '<i class="dot" style="background:#9292a3"></i> Отменена';
+    daysElement.textContent = '—';
+    daysLabel.textContent = 'ПОДПИСКА НЕ АКТИВНА';
+    expiry.textContent = 'Подписка больше не действует';
+    message.textContent = 'Выбери тариф, чтобы оформить новую подписку.';
+  }
 
-    return res.status(200).json({
-      user: {
-        id: user.id,
-        telegram_id: user.telegram_id,
-        username: user.username,
-        first_name: user.first_name
-      },
-      subscription: subscriptions[0] || null,
-      vpn: {
-        subscriptionUrl: user.h1_subscription_url || null
-      },
-      payments,
-      referral: {
-        link: referralLink,
-        count: referralCount,
-        rewardDays: 5,
-        monthlyLimit: 15
-      }
-    });
-
-  } catch (error) {
-    console.error("Account API error:", error.message);
-
-    return res.status(500).json({
-      error: "Internal server error"
+  function showPayments(payments) {
+    const list = document.getElementById('paymentsList');
+    list.replaceChildren();
+    if (!Array.isArray(payments) || payments.length === 0) {
+      list.className = 'empty';
+      list.textContent = 'Платежей пока нет.';
+      return;
+    }
+    list.className = '';
+    payments.forEach(payment => {
+      const item = document.createElement('div');
+      item.className = 'list-item';
+      const row = document.createElement('div');
+      row.className = 'row';
+      const title = document.createElement('strong');
+      title.textContent = 'Оплата ippi VPN';
+      const state = document.createElement('span');
+      state.textContent = payment.status === 'paid' ? 'Успешно' :
+        payment.status === 'pending' ? 'Ожидает оплаты' :
+        payment.status === 'failed' ? 'Не прошла' :
+        payment.status === 'refunded' ? 'Возвращена' :
+        payment.status || 'Статус неизвестен';
+      if (payment.status === 'paid') state.style.color = 'var(--green)';
+      const details = document.createElement('small');
+      details.textContent = formatDate(payment.created_at) + ' · ' +
+        Number(payment.amount).toLocaleString('ru-RU') + ' ₽';
+      row.append(title,state);
+      item.append(row,details);
+      list.appendChild(item);
     });
   }
-};
+
+  function showReferral(referral) {
+    const linkElement = document.getElementById('refLink');
+    const countElement = document.getElementById('refCount');
+    if (!referral || !referral.link) {
+      referralLink = '';
+      linkElement.textContent = 'Не удалось получить реферальную ссылку';
+      countElement.textContent = '—';
+      return;
+    }
+    referralLink = referral.link;
+    linkElement.textContent = referralLink;
+    countElement.textContent = Number(referral.count || 0).toLocaleString('ru-RU');
+  }
+
+  async function loadPortalLink() {
+    const element = document.getElementById('portalLink');
+
+    if (!tg?.initData) {
+      element.textContent = 'Открой кабинет через Telegram, чтобы получить ссылку.';
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/portal-link', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({initData: tg.initData})
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success || !data.portalUrl) {
+        throw new Error(data.error || 'Не удалось создать ссылку');
+      }
+
+      portalUrl = data.portalUrl;
+      element.textContent = portalUrl;
+
+    } catch (error) {
+      console.error('Portal link error:', error);
+      element.textContent = 'Не удалось получить ссылку. Открой кабинет позже.';
+    }
+  }
+
+  async function copyPortalLink() {
+    if (!portalUrl) {
+      showMessage('Личная ссылка ещё не загружена.');
+      return;
+    }
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(portalUrl);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = portalUrl;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        textarea.remove();
+        if (!copied) throw new Error('Copy failed');
+      }
+      showMessage('Ссылка скопирована!');
+    } catch (error) {
+      console.error('Copy portal link error:', error);
+      showMessage('Не удалось скопировать ссылку.');
+    }
+  }
+
+  function openPortal() {
+    if (!portalUrl) {
+      showMessage('Личная ссылка ещё не загружена.');
+      return;
+    }
+
+    if (tg?.openLink) {
+      tg.openLink(portalUrl);
+    } else {
+      window.open(portalUrl, '_blank');
+    }
+  }
+
+  async function copyReferral() {
+    if (!referralLink) { showMessage('Реферальная ссылка ещё загружается.'); return; }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(referralLink);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = referralLink;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        textarea.remove();
+        if (!copied) throw new Error('Copy failed');
+      }
+      showMessage('Реферальная ссылка скопирована!');
+    } catch(error) {
+      console.error('Copy referral error:',error);
+      showMessage('Не удалось скопировать ссылку. Попробуй поделиться через Telegram.');
+    }
+  }
+
+  function shareReferral() {
+    if (!referralLink) { showMessage('Реферальная ссылка ещё загружается.'); return; }
+    const shareText = 'Присоединяйся к ippi VPN!';
+    const shareUrl = 'https://t.me/share/url?url=' +
+      encodeURIComponent(referralLink) + '&text=' + encodeURIComponent(shareText);
+    if (tg?.openTelegramLink) tg.openTelegramLink(shareUrl);
+    else window.open(shareUrl,'_blank');
+  }
+
+  async function loadAccount() {
+    const status = document.getElementById('subscriptionStatus');
+
+    if (!tg?.initData) {
+      status.textContent = 'Открой приложение через Telegram';
+      document.getElementById('subscriptionPlan').textContent = '—';
+      document.getElementById('subscriptionDaysLabel').textContent = 'ДАННЫЕ НЕДОСТУПНЫ';
+      document.getElementById('subscriptionExpiry').textContent =
+        'Запусти Mini App через бота ippi VPN';
+      showPayments([]);
+      showReferral(null);
+      document.getElementById('portalLink').textContent =
+        'Открой кабинет через Telegram, чтобы получить ссылку.';
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/me',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({initData:tg.initData})
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Не удалось загрузить аккаунт');
+      }
+
+      const user = data.user || {};
+      const firstName = user.first_name || '';
+
+      document.getElementById('helloName').textContent =
+        firstName ? ', ' + firstName : '';
+      document.getElementById('avatar').textContent =
+        firstName ? firstName.charAt(0).toUpperCase() : 'D';
+      document.getElementById('userName').textContent =
+        firstName || user.username || 'Пользователь Telegram';
+      document.getElementById('userId').textContent =
+        user.telegram_id ? 'Telegram ID: ' + user.telegram_id : 'Telegram ID недоступен';
+
+      showSubscription(data.subscription || null);
+      showPayments(data.payments || []);
+      showReferral(data.referral || null);
+      cleanupPendingPayments(data.payments || []);
+
+      await loadPortalLink();
+
+    } catch(error) {
+      console.error('Account loading error:',error);
+      status.textContent = 'Не удалось загрузить аккаунт';
+      document.getElementById('subscriptionPlan').textContent = '—';
+      document.getElementById('subscriptionDaysLabel').textContent = 'ОШИБКА ЗАГРУЗКИ';
+      document.getElementById('subscriptionExpiry').textContent =
+        'Проверь подключение и попробуй открыть приложение снова';
+      showPayments([]);
+      showReferral(null);
+    }
+  }
+
+  async function demoPay() {
+    if (!tg?.initData) {
+      showMessage('Открой приложение через Telegram');
+      return;
+    }
+
+    const planCode = planCodes[plan.name];
+    if (!planCode) {
+      showMessage('Не удалось определить тариф');
+      return;
+    }
+
+    const confirmed = await new Promise(resolve => {
+      if (typeof tg.showPopup !== 'function') {
+        resolve(window.confirm('Подтвердить оплату ' + plan.price + ' ₽?'));
+        return;
+      }
+      tg.showPopup({
+        title:'Подтверждение оплаты',
+        message:'Вы действительно хотите купить тариф «' +
+          plan.name + '» за ' + plan.price.toLocaleString('ru-RU') + ' ₽?',
+        buttons:[
+          {id:'pay',type:'default',text:'Оплатить'},
+          {id:'cancel',type:'cancel',text:'Отмена'}
+        ]
+      },buttonId => resolve(buttonId === 'pay'));
+    });
+
+    if (!confirmed) return;
+
+    const payButton = document.getElementById('payButton');
+    payButton.disabled = true;
+    payButton.textContent = 'Проверяем платёж...';
+
+    try {
+      let pending = getPendingPayment(planCode);
+
+      if (!pending) {
+        pending = {
+          requestKey:createRequestKey(),
+          paymentId:null,
+          confirmationUrl:null
+        };
+        savePendingPayment(planCode,pending);
+      }
+
+      const response = await fetch('/api/create-order',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          initData:tg.initData,
+          planCode,
+          requestKey:pending.requestKey
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        if (
+          data.code === 'PAYMENT_CANCELED' ||
+          data.code === 'PAYMENT_NOT_PENDING'
+        ) {
+          clearPendingPayment(planCode);
+          showMessage('Предыдущий платёж больше нельзя использовать. Нажми «Перейти к оплате» ещё раз, чтобы создать новый.');
+          return;
+        }
+
+        if (data.code === 'PAYMENT_ALREADY_SUCCEEDED') {
+          clearPendingPayment(planCode);
+          await loadAccount();
+          showMessage('Платёж уже завершён. Если подписка ещё не появилась, подожди немного и обнови кабинет.');
+          return;
+        }
+
+        throw new Error(data.error || 'Ошибка создания платежа');
+      }
+
+      if (!data.confirmationUrl || !data.paymentId) {
+        throw new Error('Не получены данные платежа');
+      }
+
+      pending.paymentId = data.paymentId;
+      pending.confirmationUrl = data.confirmationUrl;
+      savePendingPayment(planCode,pending);
+
+      tg.openLink(data.confirmationUrl);
+
+    } catch(error) {
+      console.error('Payment creation error:',error);
+      showMessage(error.message || 'Не удалось создать платёж');
+    } finally {
+      payButton.disabled = false;
+      payButton.textContent = 'Перейти к оплате';
+    }
+  }
+
+  function supportClick(event) {
+    event.preventDefault();
+    const supportUrl = 'https://t.me/ippi_support';
+    if (tg?.openTelegramLink) tg.openTelegramLink(supportUrl);
+    else window.open(supportUrl,'_blank');
+    return false;
+  }
+
+  loadAccount();
+</script>
+</body>
+</html>
