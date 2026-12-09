@@ -618,37 +618,47 @@
 
   
 
-function openVpnApp(app) {
+
+async function openVpnApp(app) {
   if (!vpnSubscriptionUrl) {
     showMessage('Персональная VPN-ссылка пока недоступна.');
     return;
   }
 
-  const subscriptionUrl = vpnSubscriptionUrl.trim();
+  if (!['happ', 'incy'].includes(app)) return;
 
-  if (!/^https?:\/\//i.test(subscriptionUrl)) {
-    showMessage('Ссылка подписки имеет неправильный формат.');
-    return;
-  }
+  try {
+    const response = await fetch('/api/app-link', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        app,
+        subscriptionUrl: vpnSubscriptionUrl
+      })
+    });
 
-  let deepLink = '';
+    const data = await response.json();
 
-  if (app === 'happ') {
-    deepLink = 'happ://add/' + subscriptionUrl;
-  } else if (app === 'incy') {
-    deepLink = 'incy://import/' + subscriptionUrl;
-  } else {
-    return;
-  }
+    if (!response.ok || !data.url) {
+      throw new Error(data.error || 'Не удалось создать ссылку');
+    }
 
-  const tg = window.Telegram?.WebApp;
+    const tg = window.Telegram?.WebApp;
 
-  if (tg && typeof tg.openLink === 'function') {
-    window.location.href = deepLink;
-  } else {
-    window.location.href = deepLink;
+    if (tg && typeof tg.openLink === 'function') {
+      tg.openLink(data.url);
+    } else {
+      window.location.href = data.url;
+    }
+
+  } catch (error) {
+    console.error('VPN app launch error:', error);
+    showMessage('Не удалось открыть приложение. Попробуй ещё раз.');
   }
 }
+
   async function copyVpnLink() {
     if (!vpnSubscriptionUrl) {
       showMessage('Персональная VPN-ссылка пока недоступна.');
