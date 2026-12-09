@@ -631,7 +631,7 @@ function openVpnApp(app) {
     return;
   }
 
-  let deepLink;
+  let deepLink = '';
 
   if (app === 'happ') {
     deepLink = 'happ://add/' + subscriptionUrl;
@@ -641,22 +641,14 @@ function openVpnApp(app) {
     return;
   }
 
-  try {
-    // Запускаем приложение через системный обработчик ссылок
-    const link = document.createElement('a');
-    link.href = deepLink;
-    link.style.display = 'none';
+  const tg = window.Telegram?.WebApp;
 
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-  } catch (error) {
-    console.error('VPN app launch error:', error);
-    showMessage('Не удалось открыть приложение. Скопируй VPN-ссылку и добавь её вручную.');
+  if (tg && typeof tg.openLink === 'function') {
+    window.location.href = deepLink;
+  } else {
+    window.location.href = deepLink;
   }
 }
-
   async function copyVpnLink() {
     if (!vpnSubscriptionUrl) {
       showMessage('Персональная VPN-ссылка пока недоступна.');
