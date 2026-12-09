@@ -617,23 +617,44 @@
   }
 
   
+
 function openVpnApp(app) {
   if (!vpnSubscriptionUrl) {
     showMessage('Персональная VPN-ссылка пока недоступна.');
     return;
   }
 
-  let deepLink = '';
+  const subscriptionUrl = vpnSubscriptionUrl.trim();
+
+  if (!/^https?:\/\//i.test(subscriptionUrl)) {
+    showMessage('Ссылка подписки имеет неправильный формат.');
+    return;
+  }
+
+  let deepLink;
 
   if (app === 'happ') {
-    deepLink = 'happ://add/' + vpnSubscriptionUrl;
+    deepLink = 'happ://add/' + subscriptionUrl;
   } else if (app === 'incy') {
-    deepLink = 'incy://import/' + vpnSubscriptionUrl;
+    deepLink = 'incy://import/' + subscriptionUrl;
   } else {
     return;
   }
 
-  window.location.href = deepLink;
+  try {
+    // Запускаем приложение через системный обработчик ссылок
+    const link = document.createElement('a');
+    link.href = deepLink;
+    link.style.display = 'none';
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+  } catch (error) {
+    console.error('VPN app launch error:', error);
+    showMessage('Не удалось открыть приложение. Скопируй VPN-ссылку и добавь её вручную.');
+  }
 }
 
   async function copyVpnLink() {
