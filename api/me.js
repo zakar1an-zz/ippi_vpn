@@ -41,6 +41,20 @@ function verifyTelegram(initData, token) {
   }
 }
 
+async function checkResponse(response, step) {
+  if (!response.ok) {
+    const details = await response.text();
+    console.error(
+      `[api/me] ${step} failed:`,
+      response.status,
+      details.slice(0, 1500)
+    );
+    throw new Error(`${step} failed (${response.status})`);
+  }
+
+  return response.json();
+}
+
 module.exports = async (req, res) => {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" });
@@ -74,17 +88,13 @@ module.exports = async (req, res) => {
 
     const base = url.replace(/\/+$/, "");
 
-    // Загружаем пользователя вместе с VPN-ссылкой
+    // Пользователь и VPN-ссылка
     const userResponse = await fetch(
       `${base}/rest/v1/users?telegram_id=eq.${telegramUser.id}&select=id,telegram_id,username,first_name,h1_subscription_url&limit=1`,
       { headers }
     );
 
-    if (!userResponse.ok) {
-      throw new Error("Could not load user");
-    }
-
-    const users = await userResponse.json();
+    const users = await checkResponse(userResponse, "Load user");
 
     if (!users.length) {
       return res.status(404).json({
@@ -94,31 +104,29 @@ module.exports = async (req, res) => {
 
     const user = users[0];
 
-    // Загружаем последнюю подписку
+    // Подписка
     const subResponse = await fetch(
       `${base}/rest/v1/subscriptions?user_id=eq.${user.id}&select=plan_code,status,starts_at,expires_at,created_at&order=created_at.desc&limit=1`,
       { headers }
     );
 
-    if (!subResponse.ok) {
-      throw new Error("Could not load subscription");
-    }
+    const subscriptions = await checkResponse(
+      subResponse,
+      "Load subscription"
+    );
 
-    const subscriptions = await subResponse.json();
-
-    // Загружаем историю платежей
+    // Платежи
     const paymentResponse = await fetch(
       `${base}/rest/v1/payments?user_id=eq.${user.id}&select=id,amount,currency,status,created_at&order=created_at.desc&limit=10`,
       { headers }
     );
 
-    if (!paymentResponse.ok) {
-      throw new Error("Could not load payments");
-    }
+    const payments = await checkResponse(
+      paymentResponse,
+      "Load payments"
+    );
 
-    const payments = await paymentResponse.json();
-
-    // Получаем количество приглашённых
+    // Рефералы
     const referralResponse = await fetch(
       `${base}/rest/v1/referrals?inviter_id=eq.${user.id}&select=id`,
       {
@@ -129,11 +137,10 @@ module.exports = async (req, res) => {
       }
     );
 
-    if (!referralResponse.ok) {
-      throw new Error("Could not load referrals");
-    }
-
-    const referralRows = await referralResponse.json();
+    const referralRows = await checkResponse(
+      referralResponse,
+      "Load referrals"
+    );
 
     const contentRange = referralResponse.headers.get("content-range");
     const countMatch = contentRange?.match(/\/(\d+)$/);
@@ -142,16 +149,15 @@ module.exports = async (req, res) => {
       ? Number(countMatch[1])
       : referralRows.length;
 
-    // Получаем имя Telegram-бота
+    // Имя Telegram-бота
     const botResponse = await fetch(
       `https://api.telegram.org/bot${token}/getMe`
     );
 
-    if (!botResponse.ok) {
-      throw new Error("Could not load bot information");
-    }
-
-    const botData = await botResponse.json();
+    const botData = await checkResponse(
+      botResponse,
+      "Load bot information"
+    );
 
     if (!botData.ok || !botData.result?.username) {
       throw new Error("Telegram bot username unavailable");
@@ -181,7 +187,7 @@ module.exports = async (req, res) => {
     });
 
   } catch (error) {
-    console.error("Account API error:", error.message);
+    console.error("[api/me] Account API error:", error.message);
 
     return res.status(500).json({
       error: "Internal server error"
