@@ -202,7 +202,7 @@ async function getProfile(telegramId) {
   const user = users[0];
 
   const subResponse = await fetch(
-    `${url}/rest/v1/subscriptions?user_id=eq.${user.id}&status=eq.active&select=plan_code,status,starts_at,expires_at&order=expires_at.desc&limit=1`,
+    `${url}/rest/v1/subscriptions?user_id=eq.${user.id}&status=eq.active&select=plan_code,status,starts_at,expires_at,h1_subscription_url&order=expires_at.desc&limit=1`,
     { headers }
   );
 
@@ -440,27 +440,85 @@ async function showSubscription(chatId, telegramId, message = null) {
 }
 
 // Ключ и устройства
-async function showKeyDevices(chatId, message = null) {
+async function showKeyDevices(chatId, telegramId, message = null) {
+  const profile = await getProfile(telegramId);
+
+  let caption = "🔑 КЛЮЧ И УСТРОЙСТВА\n\n";
+  const sub = profile?.subscription;
+
+  const isActive =
+    sub &&
+    sub.status === "active" &&
+    sub.expires_at &&
+    new Date(sub.expires_at) > new Date();
+
+  if (!profile) {
+    caption +=
+      "Аккаунт пока не найден.\n\n" +
+      "Нажми /start, чтобы зарегистрироваться.";
+
+  } else if (!isActive) {
+    caption +=
+      "❌ Активной подписки нет.\n\n" +
+      "Выбери тариф в приложении ippi VPN.";
+
+  } else if (!sub.h1_subscription_url) {
+    caption +=
+      "✅ Подписка активна.\n" +
+      "🔑 VPN-ссылка пока не выдана.\n\n" +
+      "Если оплата уже прошла, напиши в поддержку.";
+
+  } else {
+    const remaining = Math.ceil(
+      (new Date(sub.expires_at).getTime() - Date.now()) / 86400000
+    );
+
+    caption +=
+      "✅ Статус: Активна\n" +
+      `🎁 Тариф: ${planName(sub.plan_code)}\n` +
+      `📅 Действует до: ${formatDate(sub.expires_at)} (МСК)\n` +
+      `⏳ Осталось дней: ${remaining}\n\n` +
+      "🔗 ТВОЯ VPN-ССЫЛКА:\n" +
+      sub.h1_subscription_url +
+      "\n\n" +
+      "📱 Лимит: 2 устройства.\n\n" +
+      "Скопируй ссылку и добавь её в Happ или INCY.";
+  }
+
+  const keyboard = {
+    inline_keyboard: []
+  };
+
+  if (isActive && sub.h1_subscription_url) {
+    keyboard.inline_keyboard.push([{
+      text: "Скопировать VPN-ссылку",
+      copy_text: {
+        text: sub.h1_subscription_url
+      }
+    }]);
+  }
+
+  keyboard.inline_keyboard.push(
+    [{
+      text: "Открыть ippi VPN",
+      web_app: { url: APP_URL }
+    }],
+    [{
+      text: "Моя подписка",
+      callback_data: "subscription"
+    }],
+    [{
+      text: "← Главное меню",
+      callback_data: "main_menu"
+    }]
+  );
+
   await showScreen(
     chatId,
     message,
     CABINET_IMAGE,
-    "🔑 КЛЮЧ И УСТРОЙСТВА\n\n" +
-    "🔐 VPN-ключ: пока не создан.\n" +
-    "📱 Устройства: настройка ещё не подключена.\n\n" +
-    "Эти данные появятся после настройки VPN-серверов и автоматической выдачи ключей.",
-    {
-      inline_keyboard: [
-        [{
-          text: "Моя подписка",
-          callback_data: "subscription"
-        }],
-        [{
-          text: "← Главное меню",
-          callback_data: "main_menu"
-        }]
-      ]
-    }
+    caption,
+    keyboard
   );
 }
 
@@ -607,7 +665,7 @@ module.exports = async (req, res) => {
         await showSubscription(chatId, query.from.id, message);
 
       } else if (query.data === "key_devices") {
-        await showKeyDevices(chatId, message);
+        await showKeyDevices(chatId, query.from.id, message);
 
       } else if (query.data === "support") {
         await showSupport(chatId, message);
